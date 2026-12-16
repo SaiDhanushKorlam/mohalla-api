@@ -18,6 +18,11 @@ export async function createOrder({ gigId, amountPaise }) {
   });
 }
 
+// Refund all or part of a captured payment back to the customer's original method.
+export async function refund(paymentId, amountPaise, notes = {}) {
+  return client().payments.refund(paymentId, { amount: amountPaise, speed: 'normal', notes });
+}
+
 // Payments from the checkout: check the signature the app sends back.
 export function verifyCheckout({ orderId, paymentId, signature }) {
   const expected = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update(`${orderId}|${paymentId}`).digest('hex');

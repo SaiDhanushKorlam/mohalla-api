@@ -3,7 +3,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { clerkMiddleware } from '@clerk/express';
 import { q } from './db.js';
-import { router } from './routes.js';
+import { router, markPaid } from './routes.js';
 import { startMatcher } from './matching.js';
 import { verifyWebhook } from './payments.js';
 
@@ -20,8 +20,10 @@ app.post('/webhooks/razorpay', express.raw({ type: 'application/json', limit: '1
   if (pay?.order_id) {
     const status = evt.event === 'payment.captured' ? 'held' : evt.event === 'payment.failed' ? 'failed' : null;
     if (status) {
-      await q(`UPDATE payments SET status = $2, provider_payment_id = $3, updated_at = now()
-               WHERE provider_order_id = $1 AND status = 'created'`, [pay.order_id, status, pay.id]);
+      const { rows } = await q(`UPDATE payments SET status = $2, provider_payment_id = $3, updated_at = now()
+               WHERE provider_order_id = $1 AND status = 'created' RETURNING gig_id`, [pay.order_id, status, pay.id]);
+      // Paid: start matching (if the app's own verify call has not already done it).
+      if (status === 'held' && rows[0]) await markPaid(rows[0].gig_id);
     }
   }
   res.json({ ok: true });

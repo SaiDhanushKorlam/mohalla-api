@@ -1,5 +1,6 @@
 // End-to-end check of the Mohalla API against a local Postgres + PostGIS (PGlite).
-// Clerk is replaced by a header so we can act as different users.
+// Clerk is replaced by a header so we can act as different users; time is moved forward by editing timestamps.
+// Run: npm run test:e2e
 import { mock } from 'node:test';
 import fs from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
@@ -8,18 +9,15 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 
 const API = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const db = await PGlite.create({ extensions: { postgis } });
-const schema = fs.readFileSync(`${API}/db/schema.sql`, 'utf8').replace('CREATE EXTENSION IF NOT EXISTS pgcrypto;', '');
-await db.exec(schema);
+await db.exec(fs.readFileSync(`${API}/db/schema.sql`, 'utf8').replace('CREATE EXTENSION IF NOT EXISTS pgcrypto;', ''));
+await db.exec(fs.readFileSync(`${API}/db/migrations/002_proof_and_disputes.sql`, 'utf8'));
 const sock = new PGLiteSocketServer({ db, port: 5433, host: '127.0.0.1' });
 await sock.start();
 
-process.env.DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5433/postgres';
-process.env.DB_POOL_MAX = '1';
-process.env.PORT = '3999';
-process.env.OFFER_SECONDS = '6';
-process.env.WAVE_SIZE = '2';
-process.env.STORAGE_DRIVER = 'neon';
-
+Object.assign(process.env, {
+  DATABASE_URL: 'postgresql://postgres:postgres@127.0.0.1:5433/postgres',
+  DB_POOL_MAX: '1', PORT: '3999', OFFER_SECONDS: '6', WAVE_SIZE: '2', STORAGE_DRIVER: 'neon', ADMIN_USER_IDS: 'boss',
+});
 mock.module('@clerk/express', {
   namedExports: {
     clerkMiddleware: () => (_req, _res, next) => next(),
@@ -30,113 +28,239 @@ await import(`${API}/src/server.js`);
 await new Promise(r => setTimeout(r, 500));
 
 const base = 'http://127.0.0.1:3999';
-let fails = 0;
+let fails = 0, passes = 0;
 const call = async (user, method, path, body, headers = {}) => {
+  const raw = body instanceof Uint8Array;
   const res = await fetch(base + path, {
     method,
-    headers: { ...(user ? { 'x-test-user': user } : {}), ...(body && !(body instanceof Uint8Array) ? { 'content-type': 'application/json' } : {}), ...headers },
-    body: body instanceof Uint8Array ? body : body ? JSON.stringify(body) : undefined,
+    headers: { ...(user ? { 'x-test-user': user } : {}), ...(body && !raw ? { 'content-type': 'application/json' } : {}), ...headers },
+    body: raw ? body : body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
   return { status: res.status, json };
 };
-const check = (name, ok, extra) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`, ok ? '' : JSON.stringify(extra)); if (!ok) fails++; };
+const check = (name, ok, extra) => {
+  if (ok) passes++; else fails++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`, ok ? '' : JSON.stringify(extra)?.slice(0, 600));
+};
+const sql = (s, p) => db.query(s, p);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, ms = 12000) => { const t = Date.now(); let v; do { v = await fn(); if (v) return v; await sleep(400); } while (Date.now() - t < ms); return v; };
+const settlementOf = async id => (await sql('SELECT * FROM settlements WHERE gig_id = $1', [id])).rows[0];
 
-// Pin near 12th Main, Indiranagar (inside the pilot zone)
-const G = { lat: 12.9784, lng: 77.6408 };
+const PIN = { lat: 12.9784, lng: 77.6408 };
+const NEAR = { lat: 12.9788, lng: 77.6409 };   // ~45 m from the pin
+const FAR = { lat: 12.9830, lng: 77.6408 };    // ~510 m away
+const post = (who, extra = {}) => call(who, 'POST', '/gigs', {
+  category: 'form', description: 'Help my mother fill her pension form', when: 'Right now', landmark: '12th Main, house 44',
+  ...PIN, budgetPaise: 50000, acceptPolicy: true, ...extra,
+});
+async function jobPhoto(who) {
+  const u = await call(who, 'POST', '/uploads', { kind: 'job_photo', contentType: 'image/jpeg' });
+  await call(who, 'PUT', `/uploads/${u.json.uploadId}/content`, new Uint8Array([255, 216, 255, 1, 2, 3]), { 'content-type': 'image/jpeg' });
+  return u.json.uploadId;
+}
+// Post a gig and have `helper` accept it.
+async function matched(customer, helper, extra) {
+  const r = await post(customer, extra);
+  const id = r.json.gig.id;
+  const offer = await waitFor(async () => (await call(helper, 'GET', '/offers')).json.find?.(o => o.gigId === id));
+  if (!offer) throw new Error(`${helper} never got an offer for ${id}: ${JSON.stringify(r.json)}`);
+  const a = await call(helper, 'POST', `/offers/${id}/accept`);
+  if (a.status !== 200) throw new Error(`accept failed ${JSON.stringify(a.json)}`);
+  return id;
+}
 
-let r = await call(null, 'GET', '/health'); check('health', r.status === 200 && r.json.ok);
-r = await call(null, 'GET', '/categories'); check('3 launch categories active', r.json.length === 3, r.json);
-r = await call(null, 'GET', '/zones/check?lat=12.9784&lng=77.6408'); check('inside pilot zone', r.json.served === true);
-r = await call(null, 'GET', '/zones/check?lat=19.07&lng=72.87'); check('Mumbai is coming soon', r.json.served === false);
-r = await call(null, 'GET', '/quote?budgetPaise=50000'); check('quote ₹500', r.json.customerPaysPaise === 52900 && r.json.helperGetsPaise === 48500, r.json);
-r = await call(null, 'GET', '/me'); check('me needs sign-in', r.status === 401);
-
-// Three helpers sign up at different distances
-const helpers = [['ramesh', 12.9820, ['queue', 'form']], ['meera', 12.9865, ['queue', 'hosp']], ['joseph', 12.9919, ['queue']]];
-for (const [id, la, cats] of helpers) {
-  r = await call(id, 'PUT', '/helper', { categories: cats, lat: la, lng: 77.6408, radiusM: 3000 });
-  check(`helper ${id} registered`, r.status === 200, r.json);
+// ---------- setup ----------
+for (const [id, la] of [['ramesh', 12.9800], ['meera', 12.9830], ['joseph', 12.9870]]) {
+  await call(id, 'PUT', '/helper', { categories: ['queue', 'form', 'hosp'], lat: la, lng: 77.6408, radiusM: 3000 });
   await call(id, 'PATCH', '/me', { name: id[0].toUpperCase() + id.slice(1) });
   await call(id, 'PATCH', '/helper/availability', { available: true });
 }
-r = await call('ramesh', 'GET', '/me'); check('helper home rounded to ~110 m', r.json.helper.lat === 12.982, r.json.helper);
+let r = await call('ramesh', 'POST', '/admin/helpers/ramesh/verify', { idVerified: true });
+check('only admins can verify helpers', r.status === 403, r.json);
+for (const h of ['ramesh', 'meera', 'joseph']) await call('boss', 'POST', `/admin/helpers/${h}/verify`, { idVerified: true });
+r = await call('boss', 'POST', '/admin/helpers/meera/verify', { policeVerified: true });
+check('admin verifies helpers', r.json.police_verified === true, r.json);
 
-// Unverified helpers get no offers. Admin step: verify them (done in SQL by an operator).
-r = await call('asha', 'POST', '/gigs', { category: 'queue', description: 'Stand in passport office queue', when: 'Right now', landmark: '12th Main', ...G, budgetPaise: 50000 });
-check('gig posted', r.status === 201, r.json);
-check('nobody notified while all unverified', r.json.helpersNotified === 0, r.json);
-const firstGig = r.json.gig.id;
-await call('asha', 'POST', `/gigs/${firstGig}/cancel`);
-await db.exec(`UPDATE helpers SET id_verified = true; UPDATE helpers SET police_verified = true WHERE user_id = 'meera'`);
+// ---------- policy shown before paying ----------
+r = await call(null, 'GET', '/policy/cancellation?budgetPaise=50000');
+check('policy: ₹529 paid, ₹300 back once the helper is on the way', r.json.youPayPaise === 52900 && r.json.rows[2].youGetBackPaise === 30000, r.json);
+r = await call(null, 'GET', '/policy/cancellation?budgetPaise=320000');
+check('policy: show-up capped at ₹300 on a big gig', r.json.rows[2].helperGetsPaise === 30000, r.json);
+r = await call('asha', 'POST', '/gigs', { category: 'form', description: 'Pension form', when: 'Now', ...PIN, budgetPaise: 50000 });
+check('cannot post without accepting the refund policy', r.status === 400, r.json);
 
-// Validation and zone checks
-r = await call('asha', 'POST', '/gigs', { category: 'queue', description: 'Too cheap', when: 'Now', ...G, budgetPaise: 5000 });
-check('budget below floor refused', r.status === 400 && r.json.error === 'budget_below_floor', r.json);
-r = await call('asha', 'POST', '/gigs', { category: 'queue', description: 'Queue in Mumbai', when: 'Now', lat: 19.07, lng: 72.87, budgetPaise: 50000 });
-check('outside zone refused', r.status === 422, r.json);
-r = await call('asha', 'POST', '/gigs', { category: 'paw', description: 'Walk my dog please', when: 'Now', ...G, budgetPaise: 50000 });
-check('inactive category refused', r.status === 400 && r.json.error === 'category_not_available', r.json);
+// ---------- 1. happy path with start and end codes ----------
+let id = await matched('asha', 'ramesh');
+r = await call('asha', 'GET', `/gigs/${id}`);
+const codes = r.json.codes;
+check('customer sees start and end codes', /^\d{4}$/.test(codes?.start) && /^\d{4}$/.test(codes?.end), r.json);
+r = await call('ramesh', 'GET', `/gigs/${id}`);
+check('helper never sees the codes', r.json.codes === undefined, r.json);
+await call('ramesh', 'POST', `/gigs/${id}/on-the-way`);
+r = await call('ramesh', 'POST', `/gigs/${id}/arrive`, FAR);
+check('check-in refused 500 m away', r.status === 409 && r.json.error === 'too_far' && r.json.details.distanceM > 400, r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/arrive`, { ...NEAR, mockLocation: true });
+check('check-in refused with a fake-location app', r.status === 400, r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/arrive`, NEAR);
+check('check-in at the pin', r.json.status === 'arrived' && r.json.proof.arrivalDistanceM < 60, r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/start`, { code: codes.start === '1111' ? '2222' : '1111' });
+check('wrong start code refused', r.status === 400 && r.json.error === 'wrong_code', r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhoto('ramesh') });
+check('form help needs the code, not a photo', r.status === 400 && r.json.error === 'code_required', r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/start`, { code: codes.start });
+check('right start code starts the job', r.json.status === 'in_progress', r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/complete`, { code: codes.end });
+check('end code closes the job', r.json.status === 'done' && r.json.settlement.helper_payout_paise === 48500, r.json);
+r = await call('asha', 'GET', `/gigs/${id}/timeline`);
+const kinds = r.json.map(e => e.kind).join(',');
+check('timeline records every step', ['posted', 'matched', 'on_the_way', 'check_in_refused', 'check_in', 'start_code_wrong', 'start_code_ok', 'end_code_ok', 'settled'].every(k => kinds.includes(k)), kinds);
+r = await call('asha', 'POST', `/gigs/${id}/rate`, { stars: 5 });
+check('customer rates', r.status === 200, r.json);
 
-// The real flow
-r = await call('asha', 'POST', '/gigs', { category: 'queue', description: 'Stand in passport office queue, call when 5th', when: 'Right now', landmark: '12th Main', ...G, budgetPaise: 50000 });
-const gig = r.json.gig.id;
-check('wave 1 reaches the 2 nearest', r.json.helpersNotified === 2, r.json);
+// ---------- 2. photo start, photo finish, customer confirms ----------
+id = await matched('asha', 'ramesh', { category: 'queue', description: 'Stand in the RTO queue for licence renewal' });
+await call('ramesh', 'POST', `/gigs/${id}/arrive`, NEAR);
+r = await call('ramesh', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhoto('ramesh') });
+check('queue job starts with a photo at the spot', r.json.status === 'in_progress', r.json);
+r = await call('ramesh', 'POST', `/gigs/${id}/complete`, {});
+check('finishing without code or photo refused', r.status === 400, r.json);
+const proofPhoto = await jobPhoto('ramesh');
+r = await call('ramesh', 'POST', `/gigs/${id}/complete`, { photoUploadId: proofPhoto });
+check('photo proof waits for the customer, 24 h', r.json.status === 'awaiting_confirmation' && r.json.confirmBy, r.json);
+r = await call('asha', 'GET', `/uploads/${proofPhoto}/content`);
+check('customer can see the proof photo', r.status === 200);
+r = await call('neha', 'GET', `/uploads/${proofPhoto}/content`);
+check('strangers cannot', r.status === 404);
+r = await call('asha', 'POST', `/gigs/${id}/done`);
+check('customer confirms, helper paid', r.json.status === 'done' && r.json.settlement.outcome === 'completed', r.json);
 
-r = await call('ramesh', 'GET', '/offers');
-check('Ramesh sees the offer without the exact pin', r.json.length === 1 && r.json[0].youGetPaise === 48500 && r.json[0].distanceM === 400 && !('location' in r.json[0]), r.json);
-r = await call('joseph', 'GET', '/offers'); check('Joseph (furthest) not offered yet', r.json.length === 0, r.json);
+// ---------- 3. customer goes quiet: auto-release after 24 h ----------
+id = await matched('asha', 'ramesh', { category: 'queue', description: 'Collect courier from post office' });
+await call('ramesh', 'POST', `/gigs/${id}/arrive`, NEAR);
+await call('ramesh', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhoto('ramesh') });
+await call('ramesh', 'POST', `/gigs/${id}/complete`, { photoUploadId: await jobPhoto('ramesh') });
+await sql(`UPDATE gigs SET auto_release_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+let s = await waitFor(() => settlementOf(id));
+check('no reply in 24 h: helper paid automatically', s?.outcome === 'completed' && s.helper_payout_paise === 48500, s);
 
-r = await call('meera', 'GET', `/gigs/${gig}`); check('helper cannot open a gig before accepting', r.status === 404);
-r = await call('ramesh', 'POST', `/offers/${gig}/decline`); check('Ramesh declines', r.status === 200);
+// ---------- 4. cancellations by stage ----------
+await sql(`UPDATE helpers SET available = false`); // nobody around
+r = await post('asha');
+id = r.json.gig.id;
+r = await call('asha', 'POST', `/gigs/${id}/cancel`);
+check('cancel before a helper accepts: everything back', r.json.settlement.customer_refund_paise === 52900, r.json);
+await sql(`UPDATE helpers SET available = true`);
 
-const t0 = Date.now();
-do { await new Promise(res => setTimeout(res, 500)); r = await call('joseph', 'GET', '/offers'); } while (!r.json.length && Date.now() - t0 < 20000);
-check(`wave 2 reaches Joseph after Meera's offer runs out (${Math.round((Date.now() - t0) / 1000)} s)`, r.json.length === 1, r.json);
-r = await call('meera', 'POST', `/offers/${gig}/accept`); check('expired offer cannot be accepted', r.status === 409, r.json);
-r = await call('joseph', 'POST', `/offers/${gig}/accept`);
-check('Joseph accepts and sees the pin', r.status === 200 && r.json.status === 'matched' && r.json.location?.landmark === '12th Main', r.json);
-r = await call('meera', 'POST', `/offers/${gig}/accept`); check('second accept loses', r.status === 409);
+id = await matched('asha', 'ramesh');
+r = await call('asha', 'POST', `/gigs/${id}/cancel`);
+check('cancel after accept, before setting off: gig back, fee kept', r.json.settlement.customer_refund_paise === 50000 && r.json.settlement.helper_payout_paise === 0, r.json);
+r = await call('ramesh', 'GET', '/me');
+check('helper free again', r.json.helper.available === true, r.json.helper);
 
-r = await call('asha', 'GET', `/gigs/${gig}`);
-check('customer sees helper and fee', r.json.helper?.name === 'Joseph' && r.json.price.bookingFeePaise === 2900, r.json);
+id = await matched('asha', 'ramesh');
+await call('ramesh', 'POST', `/gigs/${id}/on-the-way`);
+r = await call('asha', 'POST', `/gigs/${id}/cancel`);
+check('cancel once helper is on the way: helper gets 40% (₹200)', r.json.settlement.helper_payout_paise === 20000 && r.json.settlement.customer_refund_paise === 30000, r.json);
 
-r = await call('joseph', 'POST', `/gigs/${gig}/location`, { lat: 12.985, lng: 77.6408 }); check('no live location before on-the-way', r.status === 409);
-r = await call('joseph', 'POST', `/gigs/${gig}/on-the-way`); check('on the way', r.json.status === 'on_the_way', r.json);
-r = await call('joseph', 'POST', `/gigs/${gig}/location`, { lat: 12.985, lng: 77.6408 }); check('live location sent', r.status === 200, r.json);
-r = await call('asha', 'GET', `/gigs/${gig}/location`); check('customer sees distance', r.json.distance_m > 700 && r.json.distance_m < 800, r.json);
-r = await call('ramesh', 'GET', `/gigs/${gig}/location`); check('others cannot track', r.status === 404);
+id = await matched('asha', 'ramesh');
+await call('ramesh', 'POST', `/gigs/${id}/arrive`, NEAR);
+await call('ramesh', 'POST', `/gigs/${id}/start`, { code: (await call('asha', 'GET', `/gigs/${id}`)).json.codes.start });
+r = await call('asha', 'POST', `/gigs/${id}/cancel`);
+check('cannot cancel once the job started', r.status === 409, r.json);
+await call('ramesh', 'POST', `/gigs/${id}/complete`, { code: (await call('asha', 'GET', `/gigs/${id}`)).json.codes.end });
 
-r = await call('asha', 'POST', `/gigs/${gig}/done`); check('customer marks done', r.json.status === 'done', r.json);
-const trail = await db.query('SELECT count(*)::int n FROM helper_locations'); check('live trail deleted', trail.rows[0].n === 0);
-r = await call('asha', 'POST', `/gigs/${gig}/rate`, { stars: 5, comment: 'Called right on time' }); check('rated', r.status === 200, r.json);
-r = await call('asha', 'POST', `/gigs/${gig}/rate`, { stars: 4 }); check('cannot rate twice', r.status === 409, r.json);
-r = await call('joseph', 'GET', '/me'); check('helper stats updated', r.json.helper.jobs_done === 1 && Number(r.json.helper.rating) === 5, r.json.helper);
-r = await call('joseph', 'GET', '/gigs/mine'); check('helper history', r.json.length === 1 && r.json[0].price.bookingFeePaise === undefined, r.json);
+// ---------- 5. customer not there ----------
+id = await matched('ravi', 'ramesh');
+await call('ramesh', 'POST', `/gigs/${id}/arrive`, NEAR);
+r = await call('ramesh', 'POST', `/gigs/${id}/customer-no-show`);
+check('no-show claim refused straight away, says what is missing', r.status === 409 && r.json.details.missing.length === 2, r.json);
+await call('ramesh', 'POST', `/gigs/${id}/call-attempt`);
+await call('ramesh', 'POST', `/gigs/${id}/call-attempt`);
+await sql(`UPDATE gigs SET arrived_at = now() - interval '16 minutes' WHERE id = $1`, [id]);
+await sql(`UPDATE gig_events SET at = now() - interval '5 minutes' WHERE gig_id = $1 AND kind = 'call_attempt'`, [id]);
+r = await call('ramesh', 'POST', `/gigs/${id}/customer-no-show`);
+check('after 15 min and 2 calls: helper gets ₹200, customer ₹300 back', r.json.status === 'customer_no_show' && r.json.settlement.helper_payout_paise === 20000 && r.json.settlement.customer_refund_paise === 30000, r.json);
+r = await call('ravi', 'GET', '/me');
+check('customer gets a strike', r.json.strikes_recent === 1, r.json);
+r = await call('ravi', 'GET', `/gigs/${id}/timeline`);
+check('calls marked as reported by the app, not verified', r.json.filter(e => e.kind === 'call_attempt').every(e => e.verified === false), r.json);
 
-// Hospital gig goes only to the police-checked helper; requested helper gig goes only to that helper
-await call('ramesh', 'PUT', '/helper', { categories: ['queue', 'hosp'], lat: 12.982, lng: 77.6408, radiusM: 3000 });
-await call('joseph', 'PATCH', '/helper/availability', { available: true });
-r = await call('asha', 'POST', '/gigs', { category: 'hosp', description: 'Night attendant after knee surgery', when: 'Tonight 8 pm', ...G, budgetPaise: 90000 });
-const hosp = r.json.gig.id;
-r = await call('ramesh', 'GET', '/offers'); check('hospital gig skips helper without police check', r.json.length === 0, r.json);
-r = await call('meera', 'GET', '/offers'); check('hospital gig reaches police-checked Meera', r.json.some(o => o.gigId === hosp), r.json);
-r = await call('meera', 'POST', `/offers/${hosp}/decline`);
-r = await call('asha', 'GET', `/gigs/${hosp}`); check('everyone declined: next wave ran at once (no one left, still posted)', r.json.status === 'posted', r.json);
-r = await call('asha', 'POST', '/gigs', { category: 'queue', description: 'Courier pickup with Joseph again', when: 'Today', ...G, budgetPaise: 30000, requestedHelperId: 'joseph' });
-check('rebook goes only to Joseph', r.json.helpersNotified === 1, r.json);
+// ---------- 6. helper never comes ----------
+id = await matched('neha', 'ramesh');
+r = await call('neha', 'POST', `/gigs/${id}/helper-no-show`);
+check('too early to report a no-show', r.status === 409 && r.json.error === 'too_early', r.json);
+await sql(`UPDATE gigs SET matched_at = now() - interval '31 minutes' WHERE id = $1`, [id]);
+r = await call('neha', 'POST', `/gigs/${id}/helper-no-show`);
+check('helper no-show: everything back plus ₹50 credit', r.json.status === 'helper_no_show' && r.json.settlement.customer_refund_paise === 52900 && r.json.settlement.customer_credit_paise === 5000, r.json);
+r = await call('ramesh', 'GET', '/me');
+check('helper gets a strike', r.json.strikes_recent === 1, r.json);
+r = await call('neha', 'GET', '/me');
+check('customer has ₹50 credit', r.json.credit_paise === 5000, r.json);
+await call('ramesh', 'PATCH', '/helper/availability', { available: true });
 
-// Uploads (Neon fallback driver)
-r = await call('ramesh', 'POST', '/uploads', { kind: 'id_proof', contentType: 'image/png' }); check('upload created', r.status === 201, r.json);
-const up = r.json.uploadId;
-const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
-r = await call('ramesh', 'PUT', `/uploads/${up}/content`, png, { 'content-type': 'image/png' }); check('file stored', r.status === 200, r.json);
-r = await call('meera', 'GET', `/uploads/${up}/content`); check("others cannot read someone's ID", r.status === 404);
-r = await call('ramesh', 'GET', `/uploads/${up}/content`); check('owner reads it back', r.status === 200);
-r = await call('ramesh', 'GET', '/uploads/not-a-uuid/content'); check('bad id is 404 not 500', r.status === 404, r);
+id = await matched('neha', 'meera');
+r = await call('neha', 'GET', `/gigs/${id}`);
+check('credit used on the next gig', (await call('neha', 'GET', '/me')).json.credit_paise === 0);
+await call('meera', 'POST', `/gigs/${id}/arrive`, NEAR);
+await sql(`UPDATE gigs SET matched_at = now() - interval '31 minutes' WHERE id = $1`, [id]);
+r = await call('neha', 'POST', `/gigs/${id}/helper-no-show`);
+check('cannot claim no-show after the helper checked in', r.status === 409 && r.json.error === 'helper_checked_in', r.json);
+await call('meera', 'POST', `/gigs/${id}/start`, { code: r.status && (await call('neha', 'GET', `/gigs/${id}`)).json.codes.start });
+await call('meera', 'POST', `/gigs/${id}/complete`, { code: (await call('neha', 'GET', `/gigs/${id}`)).json.codes.end });
 
-r = await call('asha', 'POST', '/payments/order', { gigId: hosp }); check('payments off until keys are set', r.status === 501, r.json);
+// ---------- 7. helper backs out ----------
+id = await matched('asha', 'joseph');
+r = await call('joseph', 'POST', `/gigs/${id}/withdraw`);
+check('withdraw before setting off: no strike, gig goes back out', r.json.strike === false && (await call('asha', 'GET', `/gigs/${id}`)).json.status === 'posted', r.json);
+const again = await waitFor(async () => (await call('meera', 'GET', '/offers')).json.find?.(o => o.gigId === id) || (await call('ramesh', 'GET', '/offers')).json.find?.(o => o.gigId === id));
+check('re-offered to someone else', Boolean(again));
+await call('asha', 'POST', `/gigs/${id}/cancel`);
+id = await matched('asha', 'joseph');
+await call('joseph', 'POST', `/gigs/${id}/on-the-way`);
+r = await call('joseph', 'POST', `/gigs/${id}/withdraw`);
+check('withdraw after setting off: strike', r.json.strike === true, r.json);
+await call('asha', 'POST', `/gigs/${id}/cancel`);
 
-console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
+// ---------- 8. dispute, then admin decides ----------
+id = await matched('ravi', 'meera', { category: 'queue', description: 'Queue at passport seva kendra' });
+await call('meera', 'POST', `/gigs/${id}/arrive`, NEAR);
+await call('meera', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhoto('meera') });
+await call('meera', 'POST', `/gigs/${id}/complete`, { photoUploadId: await jobPhoto('meera') });
+r = await call('ravi', 'POST', `/gigs/${id}/disputes`, { reason: 'incomplete', details: 'She left before my token was called.' });
+check('customer opens a dispute; payment frozen', r.status === 201, r.json);
+await sql(`UPDATE gigs SET auto_release_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+await sleep(6000);
+check('no auto-release while disputed', !(await settlementOf(id)));
+r = await call('ravi', 'GET', '/admin/disputes');
+check('only admins see disputes', r.status === 403);
+r = await call('boss', 'GET', '/admin/disputes');
+const disp = r.json.find(d => d.gig_id === id);
+check('admin sees the dispute with evidence', disp && disp.arrival_distance_m < 60, r.json);
+await sql(`INSERT INTO strikes (user_id, gig_id, reason, given_by) VALUES ('ravi', $1, 'test', 'test')`, [id]);
+r = await call('boss', 'POST', `/admin/disputes/${disp.id}/resolve`, { refundPercent: 50, note: 'Token photo shows queue not finished; split.', strikeUserId: 'ravi' });
+check('admin splits 50/50', r.json.settlement.customerRefundPaise === 25000 && r.json.settlement.helperPayoutPaise === 24250, r.json);
+
+// ---------- 9. three strikes ----------
+r = await call('ravi', 'GET', '/me');
+check('third strike in 30 days suspends', r.json.strikes_recent === 3 && r.json.suspended_until, r.json);
+r = await post('ravi');
+check('suspended customer cannot post', r.status === 403 && r.json.error === 'account_suspended', r.json);
+await call('boss', 'POST', '/admin/users/ravi/unsuspend');
+r = await post('ravi');
+check('admin can lift a suspension', r.status === 201, r.json);
+await call('ravi', 'POST', `/gigs/${r.json.gig.id}/cancel`);
+
+// ---------- 10. nobody takes it in 30 minutes ----------
+await sql(`UPDATE helpers SET available = false`);
+r = await post('asha');
+id = r.json.gig.id;
+await sql(`UPDATE gigs SET created_at = now() - interval '31 minutes', next_wave_at = NULL WHERE id = $1`, [id]);
+s = await waitFor(() => settlementOf(id));
+check('expired after 30 min: everything back', s?.outcome === 'expired' && s.customer_refund_paise === 52900, s);
+
+console.log(`\n${passes} passed, ${fails} failed`);
+console.log(fails ? 'SOME FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

@@ -2,6 +2,7 @@
 // single source of truth; this file only decides when to call it and who to notify.
 import { q } from './db.js';
 import { notifyUsers } from './push.js';
+import { autoRelease, closeGig } from './settle.js';
 
 const WAVE_SIZE = Number(process.env.WAVE_SIZE || 5);
 const OFFER_SECONDS = Number(process.env.OFFER_SECONDS || 60);
@@ -21,8 +22,8 @@ export async function runWave(gigId) {
     });
   }
   if (rows.some(r => r.gig_status === 'expired')) {
-    const g = (await q('SELECT customer_id FROM gigs WHERE id = $1', [gigId])).rows[0];
-    console.log(`[match] gig ${gigId} expired with no helper; tell customer ${g.customer_id}`);
+    // No helper in 30 minutes: full refund, booking fee included.
+    await closeGig(gigId, 'expired', { note: 'No helper accepted within 30 minutes' });
   }
   return offered;
 }
@@ -33,10 +34,12 @@ export function startMatcher(intervalMs = 5000) {
   if (timer) return;
   const tick = async () => {
     try {
+      // Only paid gigs are matched: money is collected when the gig is posted.
       const { rows } = await q(
-        `SELECT id FROM gigs WHERE status = 'posted' AND (next_wave_at IS NULL OR next_wave_at <= now())
+        `SELECT id FROM gigs WHERE status = 'posted' AND paid_at IS NOT NULL AND (next_wave_at IS NULL OR next_wave_at <= now())
           ORDER BY created_at LIMIT 25`);
       for (const r of rows) await runWave(r.id);
+      await autoRelease();
     } catch (e) {
       console.error('[match] tick failed:', e.message);
     }

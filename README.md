@@ -1,81 +1,140 @@
 # Mohalla API
 
-Backend for Mohalla, a neighbourhood gig marketplace: customers post one-off jobs, verified helpers nearby get offered them in waves, the first to accept gets the job.
+Backend for Mohalla, a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
 
 Built for free tiers: **Neon** (Postgres + PostGIS), **Clerk** (sign-in), **Backblaze B2** (files, with Neon as fallback), **Render** (hosting), **Razorpay** test mode (payments), **Firebase** (push).
 
 ## What's already done
 
-The Neon project `mohalla` (Singapore region) is set up with every table, the matching functions and one pilot zone (a rectangle around Indiranagar, Bengaluru). `db/schema.sql` is the same schema, for recreating it elsewhere.
+The Neon project `mohalla` (Singapore region) is set up with every table, the matching functions and one pilot zone (a rectangle around Indiranagar, Bengaluru). To recreate it elsewhere, run `db/schema.sql`, then `db/migrations/002_proof_and_disputes.sql`.
 
-## How matching works
+## A gig, step by step
 
-1. A customer posts a gig with a map pin. Pins outside every active zone are refused with "coming soon".
-2. `run_wave()` in the database finds helpers who are available, ID-verified, police-checked where the category needs it, offer that category, and whose travel radius covers the pin.
-3. The nearest 5 (in 250 m bands, then by rating, then whoever was offered work longest ago) get a push and 60 seconds to accept.
-4. If nobody accepts, the next 5 are offered. The search widens from 2 km to 3 km to 5 km. If everyone in a wave declines, the next wave goes out at once. After 30 minutes with no one, the gig expires.
-5. `accept_offer()` makes sure only the first accept wins.
+| Status | What happens | Proof recorded |
+| --- | --- | --- |
+| `posted` | Customer accepts the refund policy and pays. Matching starts only once Razorpay confirms the payment. | Policy accepted |
+| `matched` | First helper to accept gets it. The customer's app shows a 4-digit **start code** and **end code**; the helper never sees them. | Time |
+| `on_the_way` | Helper sets off. Live location is shared with the customer. | Time, live trail (deleted after) |
+| `arrived` | Check-in only works within **150 m** of the pin. Apps reporting a faked location are refused. | Location and distance |
+| `in_progress` | Helper enters the customer's start code. For jobs where the customer is usually elsewhere (queues, pet sitting, tiffin, car cleaning) a photo taken at the spot works instead. | Code or photo; 5 wrong codes lock it |
+| `awaiting_confirmation` | Helper finishes with a proof photo. The customer has **24 hours** to confirm or report a problem, otherwise the helper is paid automatically. | Photo |
+| `done` | Closed with the end code, the customer's confirmation, or the 24-hour auto-release. Both sides can rate. | Settlement |
 
-Helpers see the job, the pay and a rounded distance, but not the exact pin or landmark, until they accept. Helper homes are stored rounded to about 110 m. Live location is only accepted while a helper is on the way, and is deleted when the job is done.
+`GET /gigs/:id/timeline` shows both sides every step with its time and distance.
 
-## Money
+## Who gets what
 
-All amounts are in paise. Commission is capped at 3% of the gig value (`src/pricing.js`). Customers pay a booking fee of ₹19 (under ₹300), ₹29 (up to ₹1,000), ₹49 (up to ₹2,500) or ₹99 (above).
+The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up to exactly what the customer paid. For a ₹500 gig (customer pays ₹529):
 
-Payments go through Razorpay, never Mohalla's own account. Payment status moves `created` → `held` (paid) → `released` (job marked done). Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard.
+| Outcome | Customer gets back | Helper gets | Notes |
+| --- | --- | --- | --- |
+| Job done | ₹0 | ₹485 | 3% commission |
+| Cancelled before a helper accepts | ₹529 | ₹0 | Everything back |
+| Cancelled after accept, before the helper sets off | ₹500 | ₹0 | Booking fee kept |
+| Cancelled once the helper is on the way or has arrived | ₹300 | ₹200 | Show-up payment |
+| Customer not there (after 15 min wait and 2 calls) | ₹300 | ₹200 | Show-up payment; customer strike |
+| Helper never comes (30 min after the agreed time, no check-in) | ₹529 + ₹50 credit | ₹0 | Helper strike |
+| Nobody accepts in 30 minutes | ₹529 | ₹0 | |
+| Dispute decided 0% / 50% / 100% refund | ₹0 / ₹250 / ₹529 | ₹485 / ₹242.50 / ₹0 | Decided by an admin |
+
+The show-up payment is 40% of the gig, at least ₹50 and at most ₹300, never more than the gig itself. Credit is used automatically on the customer's next gig.
+
+`GET /policy/cancellation?budgetPaise=` returns this table for any amount, for the checkout screen. India's e-commerce rules expect the refund policy to be shown before payment, so the API refuses a gig unless `acceptPolicy: true` is sent.
+
+## When the two sides disagree
+
+- **"The customer wasn't there."** The helper claims it in the app. It pays out automatically only if they checked in within 150 m, waited 15 minutes and called at least twice through the app. Otherwise the API lists what is missing.
+- **"The helper never came."** The customer can report it 30 minutes after the agreed time, and only if the helper never checked in. If they did check in, the customer has to open a dispute.
+- **Anything else** (bad work, unfinished, safety): either side opens a dispute with up to 5 photos while the job is running or waiting for confirmation. Payment freezes, and an admin sees the timeline, check-in distance and call count, then chooses a 0, 50 or 100% refund and optionally a strike.
+
+**Strikes:** customer no-show, helper no-show, a helper backing out after setting off, or an admin's decision. 3 strikes in 30 days suspends the account for 30 days: it can't post, accept or go online. Suspended helpers get no offers.
+
+**Honest limits:**
+- Calls are logged by the helper's app and marked *unverified* until a masked-calling provider (e.g. Exotel) is connected and reports calls itself.
+- Phone location can be faked. The app should send `mockLocation: true` when Android reports a mock location, and the code requirement for in-person jobs covers the rest.
+
+## Money flow
+
+All amounts are in paise. Payments go through Razorpay, never Mohalla's own account. Payment status moves `created` → `held` (paid at posting) → `released`, `refunded` or `partially_refunded` when the gig closes. Refunds are sent through the Razorpay API automatically. Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard using the `settlements` table.
+
+## Matching
+
+1. `run_wave()` in the database finds helpers who are available, ID-verified, not suspended, police-checked where the category needs it, offer that category, and whose travel radius covers the pin.
+2. The nearest 5 (in 250 m bands, then by rating, then whoever was offered work longest ago) get a push and 60 seconds to accept.
+3. If nobody accepts, the next 5 are offered, widening from 2 km to 3 km to 5 km. If everyone in a wave declines, the next wave goes out at once. If a helper backs out, everyone except those who declined can be offered it again.
+4. `accept_offer()` makes sure only the first accept wins.
+
+Helpers see the job, the pay and a rounded distance, but not the exact pin or landmark, until they accept. Helper homes are stored rounded to about 110 m.
 
 ## Setup
 
 You need accounts on Clerk, Backblaze, Render, Razorpay and (optionally) Firebase. All have free tiers.
 
 1. **Neon**: Dashboard → project `mohalla` → Connect → copy the pooled connection string → `DATABASE_URL`.
-2. **Clerk**: create an application → API keys → `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`. Turn on phone-number sign-in for India.
+2. **Clerk**: create an application → API keys → `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`. Turn on phone-number sign-in for India. Put your own Clerk user id in `ADMIN_USER_IDS`.
 3. **Backblaze B2**: create a private bucket and an application key limited to it → `B2_BUCKET`, `B2_KEY_ID`, `B2_APP_KEY`, plus the bucket's S3 endpoint and region. Add a CORS rule on the bucket allowing `PUT` from your app's origin.
 4. **Razorpay** (Test Mode): API keys → `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`. Add a webhook to `https://<your-render-url>/webhooks/razorpay` for `payment.captured` and `payment.failed`, and set its secret as `RAZORPAY_WEBHOOK_SECRET`.
-5. **Firebase** (optional): project settings → service accounts → generate key → paste the JSON on one line into `FIREBASE_SERVICE_ACCOUNT`. Without it, offers are only logged.
-6. **Render**: push this folder to a GitHub repo, then New → Blueprint → pick the repo. `render.yaml` sets everything up; fill in the secret values when asked.
+5. **Firebase** (optional): project settings → service accounts → generate key → paste the JSON on one line into `FIREBASE_SERVICE_ACCOUNT`. Without it, notifications are only logged.
+6. **Render**: New → Blueprint → pick this repo. `render.yaml` sets everything up; fill in the secret values when asked.
+
+Without Razorpay keys (local testing), gigs count as paid as soon as they are posted.
 
 Local run: `cp .env.example .env`, fill it in, then `npm install` and `npm run dev`.
 
 ## Tests
 
-- `npm test`: pricing rules (3% cap, fee tiers).
-- `npm run test:e2e`: the whole API against an in-memory Postgres with PostGIS. Three helpers, waves, accept races, police checks, live location, ratings, uploads. No accounts needed.
+- `npm test`: every money rule (3% cap, fee tiers, show-up limits, each outcome adds up, dispute splits).
+- `npm run test:e2e`: the whole API against an in-memory Postgres with PostGIS, 50 checks. Codes, check-in distance, photo proof, auto-release, every cancellation stage, both kinds of no-show, backing out, disputes, strikes and suspension, credit, expiry. No accounts needed.
 
 ## API
 
-All routes except the first four need a Clerk session token (`Authorization: Bearer <token>`).
+All routes except the first five need a Clerk session token (`Authorization: Bearer <token>`).
 
 | Method | Path | Who | What |
 | --- | --- | --- | --- |
 | GET | /health | anyone | Database reachable |
-| GET | /categories | anyone | Active categories and floor prices |
+| GET | /categories | anyone | Active categories, floor prices, start mode |
 | GET | /zones/check?lat&lng | anyone | Is this pin served? |
 | GET | /quote?budgetPaise | anyone | Fee, commission, what the helper gets |
-| GET, PATCH | /me | user | Profile (name, phone) |
+| GET | /policy/cancellation?budgetPaise | anyone | Refund at every stage, for checkout |
+| GET, PATCH | /me | user | Profile, credit, strikes, suspension |
 | PUT | /helper | user | Become a helper: categories, home pin, radius, UPI ID |
 | PATCH | /helper/availability | helper | Go online or offline |
 | PUT | /helper/push-token | helper | Register the phone for offers |
-| POST | /gigs | customer | Post a gig; the first wave goes out immediately |
+| POST | /gigs | customer | Post a gig (`acceptPolicy: true`); returns the Razorpay order |
+| POST | /gigs/:id/pay | customer | New Razorpay order if the first one failed |
+| POST | /payments/verify | customer | Confirm checkout: money held, matching starts |
+| POST | /webhooks/razorpay | Razorpay | Payment captured or failed |
 | GET | /gigs/mine | user | Gigs posted or worked |
-| GET | /gigs/:id | customer or assigned helper | One gig |
-| POST | /gigs/:id/cancel | customer | Cancel while posted or matched |
-| POST | /gigs/:id/done | customer | Mark done, release payment, delete live trail |
+| GET | /gigs/:id | customer or helper | One gig, with codes (customer only) and settlement |
+| GET | /gigs/:id/timeline | customer, helper, admin | Every step with time and distance |
+| POST | /gigs/:id/cancel | customer | Refund by stage |
+| POST | /gigs/:id/done | customer | Confirm: helper paid |
+| POST | /gigs/:id/helper-no-show | customer | Helper never came |
 | POST | /gigs/:id/rate | either side | 1–5 stars, once |
 | GET | /offers | helper | Open offers (no exact pin) |
 | POST | /offers/:gigId/accept | helper | First accept wins |
 | POST | /offers/:gigId/decline | helper | Decline |
-| POST | /gigs/:id/on-the-way | assigned helper | Start the trip |
+| POST | /gigs/:id/withdraw | helper | Back out; strike if already on the way |
+| POST | /gigs/:id/on-the-way | helper | Start the trip |
+| POST | /gigs/:id/arrive | helper | Check in at the pin (`lat`, `lng`, `mockLocation`) |
+| POST | /gigs/:id/start | helper | Start code, or photo where allowed |
+| POST | /gigs/:id/call-attempt | helper | Log a call to the customer |
+| POST | /gigs/:id/complete | helper | End code, or proof photo (24 h to confirm) |
+| POST | /gigs/:id/customer-no-show | helper | Customer not there: show-up payment if the evidence is there |
+| POST | /gigs/:id/disputes | either side | Report a problem; payment freezes |
 | POST, GET | /gigs/:id/location | helper sends, customer reads | Live location while on the way |
-| POST | /payments/order | customer | Razorpay order for gig + fee |
-| POST | /payments/verify | customer | Confirm checkout; money held |
-| POST | /webhooks/razorpay | Razorpay | Payment captured or failed |
 | POST | /uploads | user | Get an upload URL (B2) or ID (Neon fallback) |
-| PUT, GET | /uploads/:id/content | owner | Neon fallback: send or read the file |
+| PUT, GET | /uploads/:id/content | owner; job photos also the other side | Neon fallback: send or read the file |
+| GET | /admin/disputes?status=open | admin | Disputes with evidence |
+| POST | /admin/disputes/:id/resolve | admin | 0, 50 or 100% refund, optional strike |
+| POST | /admin/helpers/:userId/verify | admin | Mark ID and police checks done |
+| POST | /admin/users/:userId/unsuspend | admin | Lift a suspension |
 
 ## Before real users
 
-- **Verifying helpers**: set `id_verified` / `police_verified` in the `helpers` table after checking documents. There is no admin screen yet.
-- **Telling customers**: the API logs when a gig is matched or expires; send those as push or SMS once the customer app has push tokens.
-- **Render free tier sleeps** after a quiet spell, and the matcher pauses with it. Move to a paid instance before launch.
+- **Telling customers**: the API logs when a gig is matched, the helper arrives, the job is finished, or a refund is made. Send those as push or SMS once the customer app has push tokens.
+- **Masked calling**: connect a provider so calls are verified, not self-reported.
+- **Admin screen**: the admin routes exist; a small web page on top of them would make reviews easier.
+- **Render free tier sleeps** after a quiet spell, and the matcher and auto-release pause with it. Move to a paid instance before launch.
 - **Zones**: replace the pilot rectangle with the real neighbourhood boundary.

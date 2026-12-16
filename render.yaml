@@ -38,3 +38,5 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false
+      - key: ADMIN_USER_IDS
+        sync: false
