@@ -8,7 +8,7 @@ Built for free tiers: **Neon** (Postgres + PostGIS), **Clerk** (sign-in), **Back
 
 ## What's already done
 
-The Neon project `mohalla` (Singapore region) is set up with every table, the matching functions and one pilot zone (a rectangle around Indiranagar, Bengaluru). To recreate it elsewhere, run `db/schema.sql`, then `db/migrations/002_proof_and_disputes.sql`.
+The Neon project `mohalla` (Singapore region) is set up with every table, the matching functions and one pilot zone (a rectangle around Indiranagar, Bengaluru). To set up a fresh database, paste `db/setup.sql` into Neon's SQL Editor and run it (it is `db/schema.sql` and `db/migrations/002_proof_and_disputes.sql` combined).
 
 ## The web app
 
