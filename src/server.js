@@ -28,7 +28,7 @@ app.use(helmet({
       scriptSrc: list("'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com', clerk && `https://${clerk}`, 'https://challenges.cloudflare.com'),
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-      imgSrc: list("'self'", 'data:', 'blob:', 'https://cdn.jsdelivr.net', 'https://*.tile.openstreetmap.org', 'https://img.clerk.com', b2, b2Bucket),
+      imgSrc: list("'self'", 'data:', 'blob:', 'https://cdn.jsdelivr.net', 'https://tile.openstreetmap.org', 'https://*.tile.openstreetmap.org', 'https://img.clerk.com', b2, b2Bucket),
       connectSrc: list("'self'", clerk && `https://${clerk}`, 'https://*.razorpay.com', b2, b2Bucket),
       frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://challenges.cloudflare.com'],
       workerSrc: ["'self'", 'blob:'],
@@ -36,6 +36,8 @@ app.use(helmet({
     },
   },
   crossOriginEmbedderPolicy: false,
+  // OpenStreetMap refuses map tiles to sites that send no Referer, so send the origin (never full paths) to other sites.
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 app.use(cors({ origin: (process.env.CORS_ORIGINS || '').split(',').filter(Boolean), credentials: true }));
 

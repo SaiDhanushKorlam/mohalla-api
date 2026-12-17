@@ -167,7 +167,7 @@ function mapPicker(el, start, onMove, { draggable = true } = {}) {
   }
   const map = L.map(el, { zoomControl: true }).setView([pos.lat, pos.lng], 15);
   maps.push(map);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
   const marker = L.marker([pos.lat, pos.lng], { draggable }).addTo(map);
   const move = ll => { pos = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; marker.setLatLng(ll); onMove(pos); };
   if (draggable) { marker.on('dragend', () => move(marker.getLatLng())); map.on('click', e => move(e.latlng)); }
