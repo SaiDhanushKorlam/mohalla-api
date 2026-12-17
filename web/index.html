@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffc600">
+<title>Mohalla</title>
+<meta name="description" content="Get help from verified people in your neighbourhood, or earn by helping.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Hind:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#home"><span class="sign">Mohalla</span><small lang="hi">मोहल्ला</small></a>
+  <nav id="nav" hidden>
+    <a href="#home" data-nav="home">Need help</a>
+    <a href="#earn" data-nav="earn">Earn</a>
+    <a href="#admin" data-nav="admin" id="nav-admin" hidden>Admin</a>
+    <a href="#me" data-nav="me" class="me" aria-label="Your profile"><span id="me-initial">·</span></a>
+  </nav>
+</header>
+<main id="app" aria-live="polite"><p class="loading">Loading Mohalla…</p></main>
+<div id="modal" class="modal" role="dialog" aria-modal="true" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -24,8 +24,11 @@ function parse(schema, data) {
   return r.data;
 }
 
+// DEV_AUTH=1 lets you sign in by name for local testing. The server refuses to start with it in production.
+export const DEV_AUTH = process.env.DEV_AUTH === '1';
+
 async function requireUser(req, res, next) {
-  const { userId } = getAuth(req);
+  const userId = DEV_AUTH ? (req.get('x-dev-user') || '').replace(/[^\w.-]/g, '').slice(0, 40) || null : getAuth(req).userId;
   if (!userId) return res.status(401).json({ error: 'sign_in_required' });
   req.userId = userId;
   await q('INSERT INTO users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [userId]);
@@ -53,8 +56,9 @@ const rupees = p => '₹' + (p / 100).toLocaleString('en-IN');
 const minutesFrom = (d, m) => new Date(new Date(d).getTime() + m * 60000);
 
 const GIG_COLS = `g.*, ST_Y(g.location::geometry) AS lat, ST_X(g.location::geometry) AS lng,
-  c.name_en AS category_name, c.start_mode, hu.name AS helper_name, h.rating AS helper_rating, h.jobs_done AS helper_jobs`;
-const GIG_FROM = `FROM gigs g JOIN categories c ON c.id = g.category
+  c.name_en AS category_name, c.start_mode, hu.name AS helper_name, hu.phone AS helper_phone, h.rating AS helper_rating,
+  h.jobs_done AS helper_jobs, cu.name AS customer_name, cu.phone AS customer_phone`;
+const GIG_FROM = `FROM gigs g JOIN categories c ON c.id = g.category JOIN users cu ON cu.id = g.customer_id
   LEFT JOIN helpers h ON h.user_id = g.helper_id LEFT JOIN users hu ON hu.id = g.helper_id`;
 const LIVE = ['matched', 'on_the_way', 'arrived', 'in_progress', 'awaiting_confirmation', 'disputed'];
 
@@ -78,7 +82,12 @@ function gigView(r, viewerId) {
     },
     // The exact pin and landmark are only for the customer and the helper who accepted.
     location: isCustomer || isHelper ? { lat: r.lat, lng: r.lng, landmark: r.landmark } : undefined,
-    helper: r.helper_id ? { id: r.helper_id, name: r.helper_name, rating: Number(r.helper_rating), jobsDone: r.helper_jobs } : null,
+    helper: r.helper_id ? {
+      id: r.helper_id, name: r.helper_name, rating: Number(r.helper_rating), jobsDone: r.helper_jobs,
+      // Phone numbers are shared only between the two people on a live gig (until masked calling is connected).
+      phone: isCustomer && LIVE.includes(r.status) ? r.helper_phone : undefined,
+    } : null,
+    customer: isHelper ? { name: r.customer_name, phone: LIVE.includes(r.status) ? r.customer_phone : undefined } : undefined,
     // Only the customer sees the codes; they read them out to the helper in person.
     codes: isCustomer && LIVE.includes(r.status) ? { start: r.start_code, end: r.end_code } : undefined,
     startMode: r.start_mode,
@@ -145,6 +154,27 @@ router.get('/policy/cancellation', (req, res) => {
   res.json(cancellationPolicy(p.budgetPaise));
 });
 
+// What the web app needs to start: how to sign in, how to pay, where the map opens.
+router.get('/config', async (_req, res) => {
+  const zone = await one(`SELECT name, ST_Y(ST_Centroid(area::geometry)) AS lat, ST_X(ST_Centroid(area::geometry)) AS lng
+      FROM zones WHERE active ORDER BY id LIMIT 1`);
+  res.json({
+    auth: DEV_AUTH ? 'dev' : 'clerk',
+    clerkPublishableKey: DEV_AUTH ? null : process.env.CLERK_PUBLISHABLE_KEY || null,
+    clerkFrontendApi: DEV_AUTH ? null : clerkFrontendApi(),
+    razorpayKeyId: payments.enabled ? process.env.RAZORPAY_KEY_ID : null,
+    storage: storage.DRIVER,
+    mapCenter: zone ? { lat: zone.lat, lng: zone.lng, name: zone.name } : { lat: 12.9716, lng: 77.5946, name: 'Bengaluru' },
+    rules: { arriveWithinM: RULES.arriveWithinM, waitMinutes: RULES.waitMinutes, minCallAttempts: RULES.minCallAttempts, helperLateMinutes: RULES.helperLateMinutes, confirmHours: RULES.confirmHours },
+  });
+});
+
+// Clerk's publishable key carries its sign-in host: pk_test_<base64("xyz.clerk.accounts.dev$")>.
+export function clerkFrontendApi() {
+  const k = process.env.CLERK_PUBLISHABLE_KEY || '';
+  try { return Buffer.from(k.split('_')[2] || '', 'base64').toString('utf8').replace(/\$$/, '') || null; } catch { return null; }
+}
+
 // ---------- me ----------
 router.get('/me', requireUser, async (req, res) => {
   const user = await one(`SELECT id, name, phone, is_helper, pass_until, credit_paise, suspended_until,
@@ -152,7 +182,7 @@ router.get('/me', requireUser, async (req, res) => {
       FROM users u WHERE id = $1`, [req.userId, RULES.strikeWindowDays]);
   const helper = await one(`SELECT categories, radius_m, available, id_verified, police_verified, rating, ratings_count, jobs_done,
       ST_Y(home::geometry) AS lat, ST_X(home::geometry) AS lng FROM helpers WHERE user_id = $1`, [req.userId]);
-  res.json({ ...user, helper });
+  res.json({ ...user, helper, isAdmin: admins().includes(req.userId) });
 });
 
 router.patch('/me', requireUser, async (req, res) => {
@@ -289,7 +319,7 @@ router.get('/gigs/:id', requireUser, async (req, res) => {
 router.get('/gigs/:id/timeline', requireUser, async (req, res) => {
   const g = await loadGig(req.params.id);
   if (g.customer_id !== req.userId && g.helper_id !== req.userId && !admins().includes(req.userId)) fail(404, 'gig_not_found');
-  const { rows } = await q(`SELECT kind, at, distance_m, verified, upload_id IS NOT NULL AS has_photo,
+  const { rows } = await q(`SELECT kind, at, distance_m, verified, upload_id,
       CASE WHEN actor_id = $2 THEN 'customer' WHEN actor_id = $3 THEN 'helper' ELSE 'mohalla' END AS by
       FROM gig_events WHERE gig_id = $1 ORDER BY at, id`, [g.id, g.customer_id, g.helper_id]);
   res.json(rows);
@@ -552,6 +582,17 @@ router.post('/gigs/:id/disputes', requireUser, async (req, res) => {
 });
 
 // ---------- admin ----------
+router.get('/admin/helpers', requireUser, requireAdmin, async (req, res) => {
+  const pending = req.query.status !== 'all';
+  const { rows } = await q(`SELECT h.user_id, u.name, u.phone, h.categories, h.id_verified, h.police_verified, h.jobs_done, h.rating,
+      (SELECT array_agg(id ORDER BY created_at DESC) FROM uploads x WHERE x.owner_id = h.user_id AND x.kind = 'id_proof') AS id_proofs,
+      u.suspended_until
+      FROM helpers h JOIN users u ON u.id = h.user_id
+      WHERE NOT $1 OR NOT h.id_verified OR (NOT h.police_verified AND h.categories && ARRAY(SELECT id FROM categories WHERE needs_police_check))
+      ORDER BY u.created_at LIMIT 200`, [pending]);
+  res.json(rows);
+});
+
 router.get('/admin/disputes', requireUser, requireAdmin, async (req, res) => {
   const status = req.query.status === 'resolved' ? 'resolved' : 'open';
   const { rows } = await q(`SELECT d.*, g.category, g.description, g.budget_paise, g.booking_fee_paise, g.customer_id, g.helper_id,

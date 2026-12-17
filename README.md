@@ -1,12 +1,30 @@
-# Mohalla API
+# Mohalla
 
-Backend for Mohalla, a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
+Mohalla is a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
+
+This repo is the whole application: the back end (`src/`) and the web app people use (`web/`), served together by one server. Open `/` and you land in the app at `/app/`.
 
 Built for free tiers: **Neon** (Postgres + PostGIS), **Clerk** (sign-in), **Backblaze B2** (files, with Neon as fallback), **Render** (hosting), **Razorpay** test mode (payments), **Firebase** (push).
 
 ## What's already done
 
 The Neon project `mohalla` (Singapore region) is set up with every table, the matching functions and one pilot zone (a rectangle around Indiranagar, Bengaluru). To recreate it elsewhere, run `db/schema.sql`, then `db/migrations/002_proof_and_disputes.sql`.
+
+## The web app
+
+Mobile-first, plain JavaScript with no build step (`web/index.html`, `web/app.css`, `web/app.js`). It reads `/config` to know how to sign in and pay.
+
+| Screen | Who | What it does |
+| --- | --- | --- |
+| Sign in | everyone | Clerk phone sign-in, then name and phone number on first visit |
+| Need help | customer | Signboards for each job type, the customer's live and past gigs |
+| Post a gig | customer | Description, when, map pin with a "we serve this spot" check, landmark, budget, the refund table, policy tick box, Razorpay payment |
+| Gig page | customer | Progress, the start and end codes, helper's name and phone, live distance while they travel, proof photos, the 24-hour countdown, confirm, cancel (with the exact refund), report a problem, "never came" (unlocks 30 minutes after the agreed time), rating, full timeline |
+| Earn | helper | Sign-up with job types, home pin, travel radius, UPI ID and ID photo; online/offline switch; offers with a 60-second countdown; jobs list; strikes |
+| Job page | helper | On my way (shares live location), I've arrived (checks the phone's location against the pin), start code or photo at the spot, end code or proof photo, "customer not here" with the 15-minute wait and call count, report a problem, back out, rating |
+| Admin | admins | Helpers waiting for ID or police checks, with their ID photos; open disputes with check-in distance, times, call count, photos and the full timeline; decide 0, 50 or 100% and give a strike |
+
+Notifications are by polling for now: the open screen refreshes every few seconds. Push notifications to closed phones need Firebase set up in a mobile app.
 
 ## A gig, step by step
 
@@ -79,12 +97,17 @@ You need accounts on Clerk, Backblaze, Render, Razorpay and (optionally) Firebas
 
 Without Razorpay keys (local testing), gigs count as paid as soon as they are posted.
 
-Local run: `cp .env.example .env`, fill it in, then `npm install` and `npm run dev`.
+Local run: `cp .env.example .env`, fill it in, then `npm install` and `npm run dev`, and open http://localhost:3000.
+
+To try the app locally without Clerk, add `DEV_AUTH=1` to `.env`: you sign in by typing a name, so you can open three browser windows as a customer, a helper and an admin. Without Razorpay keys, gigs count as paid when posted. The server refuses to start with `DEV_AUTH=1` on Render or with `NODE_ENV=production`.
+
+**Clerk and your domain:** a Clerk *development* instance works on the Render address (`https://mohalla-api.onrender.com`). Clerk's *production* instance needs a domain you own; switch when you have one.
 
 ## Tests
 
 - `npm test`: every money rule (3% cap, fee tiers, show-up limits, each outcome adds up, dispute splits).
-- `npm run test:e2e`: the whole API against an in-memory Postgres with PostGIS, 50 checks. Codes, check-in distance, photo proof, auto-release, every cancellation stage, both kinds of no-show, backing out, disputes, strikes and suspension, credit, expiry. No accounts needed.
+- `npm run test:e2e`: the whole back end against an in-memory Postgres with PostGIS, 50 checks. Codes, check-in distance, photo proof, auto-release, every cancellation stage, both kinds of no-show, backing out, disputes, strikes and suspension, credit, expiry. No accounts needed.
+- `npm run test:browser`: the web app in headless Chrome, 45 checks. A helper signs up with an ID photo, an admin verifies them, a customer posts and pays; then a full gig with check-in (refused 650 m away, accepted near the pin), wrong and right codes, rating; a gig with photo start and proof, a dispute and an admin's 50/50 decision; and a cancellation that pays the helper for coming. Needs Chrome (`CHROME_PATH`).
 
 ## API
 
@@ -135,6 +158,5 @@ All routes except the first five need a Clerk session token (`Authorization: Bea
 
 - **Telling customers**: the API logs when a gig is matched, the helper arrives, the job is finished, or a refund is made. Send those as push or SMS once the customer app has push tokens.
 - **Masked calling**: connect a provider so calls are verified, not self-reported.
-- **Admin screen**: the admin routes exist; a small web page on top of them would make reviews easier.
 - **Render free tier sleeps** after a quiet spell, and the matcher and auto-release pause with it. Move to a paid instance before launch.
 - **Zones**: replace the pilot rectangle with the real neighbourhood boundary.

@@ -1,15 +1,42 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import { clerkMiddleware } from '@clerk/express';
 import { q } from './db.js';
-import { router, markPaid } from './routes.js';
+import { router, markPaid, DEV_AUTH, clerkFrontendApi } from './routes.js';
 import { startMatcher } from './matching.js';
 import { verifyWebhook } from './payments.js';
 
+if (DEV_AUTH && (process.env.NODE_ENV === 'production' || process.env.RENDER)) {
+  throw new Error('DEV_AUTH=1 lets anyone sign in as anyone. It is refused in production; remove it.');
+}
+
 const app = express();
 app.set('trust proxy', 1); // Render sits in front of the app
-app.use(helmet());
+
+// The web app loads Clerk, Razorpay Checkout, Leaflet and Google Fonts; photos may come from Backblaze.
+const clerk = clerkFrontendApi();
+const b2 = process.env.STORAGE_DRIVER !== 'neon' && process.env.B2_ENDPOINT ? new URL(process.env.B2_ENDPOINT).origin : null;
+const b2Bucket = b2 && process.env.B2_BUCKET ? b2.replace('://', `://${process.env.B2_BUCKET}.`) : null;
+const list = (...xs) => xs.filter(Boolean);
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: list("'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com', clerk && `https://${clerk}`, 'https://challenges.cloudflare.com'),
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+      imgSrc: list("'self'", 'data:', 'blob:', 'https://cdn.jsdelivr.net', 'https://*.tile.openstreetmap.org', 'https://img.clerk.com', b2, b2Bucket),
+      connectSrc: list("'self'", clerk && `https://${clerk}`, 'https://*.razorpay.com', b2, b2Bucket),
+      frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://challenges.cloudflare.com'],
+      workerSrc: ["'self'", 'blob:'],
+      formAction: ["'self'"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+}));
 app.use(cors({ origin: (process.env.CORS_ORIGINS || '').split(',').filter(Boolean), credentials: true }));
 
 // Razorpay webhooks need the raw body to check the signature, so this route comes before express.json().
@@ -29,12 +56,17 @@ app.post('/webhooks/razorpay', express.raw({ type: 'application/json', limit: '1
   res.json({ ok: true });
 });
 
+// The web app, served from the same address as the API so no cross-site setup is needed.
+const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
+app.use('/app', express.static(webDir, { maxAge: '5m', index: 'index.html' }));
+app.get('/', (_req, res) => res.redirect('/app/'));
+
 app.use(express.json({ limit: '100kb' }));
-app.use(clerkMiddleware());
+if (!DEV_AUTH) app.use(clerkMiddleware());
 app.use(router);
 
 const port = Number(process.env.PORT || 3000);
 app.listen(port, () => {
-  console.log(`Mohalla API listening on ${port}`);
+  console.log(`Mohalla API listening on ${port}${DEV_AUTH ? ' (DEV_AUTH: sign in by name, local only)' : ''}`);
   if (process.env.MATCHER !== 'off') startMatcher();
 });

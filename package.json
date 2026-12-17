@@ -12,7 +12,8 @@
     "start": "node src/server.js",
     "dev": "node --watch --env-file=.env src/server.js",
     "test": "node --test test/*.test.js",
-    "test:e2e": "node --experimental-test-module-mocks test/e2e.mjs"
+    "test:e2e": "node --experimental-test-module-mocks test/e2e.mjs",
+    "test:browser": "node test/browser.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1192.0",
@@ -29,6 +30,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@electric-sql/pglite-postgis": "^0.3.3",
-    "@electric-sql/pglite-socket": "^0.3.4"
+    "@electric-sql/pglite-socket": "^0.3.4",
+    "leaflet": "^1.9.4",
+    "puppeteer-core": "^24.43.1"
   }
 }
