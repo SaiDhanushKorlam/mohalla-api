@@ -874,8 +874,10 @@ async function boot() {
       return afterSignIn();
     }
     if (!CFG.clerkFrontendApi) throw new Error('Sign-in is not set up on the server yet (CLERK_PUBLISHABLE_KEY is missing).');
+    // Clerk 6 ships its sign-in screens as a separate @clerk/ui bundle, loaded first and handed to Clerk.load.
+    await loadScript(`https://${CFG.clerkFrontendApi}/npm/@clerk/ui@1/dist/ui.browser.js`);
     await loadScript(`https://${CFG.clerkFrontendApi}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, { 'data-clerk-publishable-key': CFG.clerkPublishableKey });
-    await window.Clerk.load();
+    await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
     window.Clerk.addListener(({ user }) => { if (user && !ME) afterSignIn(); });
     if (!window.Clerk.user) return clerkSignIn();
     await afterSignIn();
