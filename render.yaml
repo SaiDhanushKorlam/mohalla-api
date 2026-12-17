@@ -18,8 +18,9 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
+      # Photos start in the Neon database. Switch to b2 once the Backblaze keys below are filled in.
       - key: STORAGE_DRIVER
-        value: b2
+        value: neon
       - key: B2_ENDPOINT
         sync: false
       - key: B2_REGION
