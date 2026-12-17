@@ -20,7 +20,7 @@ const ICON = {
   book: '<path d="M3 5c3-1.2 6-1.2 9 1c3-2.2 6-2.2 9-1v14c-3-1.2-6-1.2-9 1c-3-2.2-6-2.2-9-1zM12 6v14"/>',
   car: '<path d="M3 16l2.2-6.2A2 2 0 0 1 7.1 8.5h9.8a2 2 0 0 1 1.9 1.3L21 16v3H3zM3 16h18"/><circle cx="7.5" cy="19" r="1.7"/><circle cx="16.5" cy="19" r="1.7"/>',
 };
-const COLOR = { queue: '#e6007e', hosp: '#00968f', form: '#2747d0', event: '#e3361a', tiffin: '#00968f', paw: '#e6007e', book: '#e3361a', car: '#2747d0' };
+const COLOR = { queue: '#a16207', hosp: '#0f766e', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.form}</svg>`;
 
 let CFG = null, ME = null, CATS = [];
@@ -255,7 +255,7 @@ async function pay(payment, gig) {
     const rz = new window.Razorpay({
       key: payment.keyId, amount: payment.amountPaise, currency: 'INR', order_id: payment.orderId,
       name: 'Mohalla', description: gig.categoryName || 'Gig',
-      prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#e6007e' },
+      prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#0f766e' },
       handler: async r => {
         try {
           await api('POST', '/payments/verify', { orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature });
@@ -284,14 +284,14 @@ async function viewHome() {
       <h1>What needs doing today?</h1>
       ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
       ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
-      <div><div class="toran"></div><div class="boards">${CATS.map((c, i) => `
-        <a class="bd" href="#post-${c.id}" style="--r:${i % 2 ? 1.6 : -1.4}deg;--c:${COLOR[c.id]}">
+      <div class="boards">${CATS.map(c => `
+        <a class="bd" href="#post-${c.id}" style="--c:${COLOR[c.id]}">
           <span class="pl">${ic(c.id)}<span class="sign">${esc(c.name_en)}</span><span class="hi" lang="hi">${esc(c.name_hi)}</span><span class="pr">from ${rs(c.floor_paise)}/${esc(c.unit)}</span></span>
-        </a>`).join('')}</div></div>
+        </a>`).join('')}</div>
     </section>
     <aside class="panel shadow">
       <h2>Your gigs</h2>
-      ${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing running. Tap a signboard to post a gig.</p>'}
+      ${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing running. Pick a job type to post a gig.</p>'}
       ${past.length ? `<details><summary>Past gigs (${past.length})</summary><div class="stack">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
     </aside></div>`;
   every(async () => {
@@ -811,7 +811,7 @@ function devSignIn() {
 
 async function clerkSignIn() {
   app.innerHTML = `<div class="signin"><h1>Sign in to Mohalla</h1><p>Use your phone number. We'll text you a code.</p><div id="clerk-in"></div></div>`;
-  window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#e6007e' } } });
+  window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#0f766e', borderRadius: '10px' } } });
 }
 
 async function signOut() {
