@@ -810,7 +810,7 @@ function devSignIn() {
 }
 
 async function clerkSignIn() {
-  app.innerHTML = `<div class="signin"><h1>Sign in to Mohalla</h1><p>Use your phone number. We'll text you a code.</p><div id="clerk-in"></div></div>`;
+  app.innerHTML = `<div class="signin"><h1>Sign in to Mohalla</h1><p>Continue with Google, or use your email and we'll send you a code. You'll add your phone number after signing in.</p><div id="clerk-in"></div></div>`;
   window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#0f766e', borderRadius: '10px' } } });
 }
 

@@ -89,7 +89,7 @@ Helpers see the job, the pay and a rounded distance, but not the exact pin or la
 You need accounts on Clerk, Backblaze, Render, Razorpay and (optionally) Firebase. All have free tiers.
 
 1. **Neon**: Dashboard → project `mohalla` → Connect → copy the pooled connection string → `DATABASE_URL`.
-2. **Clerk**: create an application → API keys → `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`. Turn on phone-number sign-in for India. Put your own Clerk user id in `ADMIN_USER_IDS`.
+2. **Clerk**: create an application → API keys → `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`. Use Google and email sign-in: Clerk does not send sign-in texts to Indian numbers, and phone sign-in is a paid feature. The app collects phone numbers itself after sign-in. Put your own Clerk user id in `ADMIN_USER_IDS`.
 3. **Backblaze B2**: create a private bucket and an application key limited to it → `B2_BUCKET`, `B2_KEY_ID`, `B2_APP_KEY`, plus the bucket's S3 endpoint and region. Add a CORS rule on the bucket allowing `PUT` from your app's origin.
 4. **Razorpay** (Test Mode): API keys → `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`. Add a webhook to `https://<your-render-url>/webhooks/razorpay` for `payment.captured` and `payment.failed`, and set its secret as `RAZORPAY_WEBHOOK_SECRET`.
 5. **Firebase** (optional): project settings → service accounts → generate key → paste the JSON on one line into `FIREBASE_SERVICE_ACCOUNT`. Without it, notifications are only logged.
