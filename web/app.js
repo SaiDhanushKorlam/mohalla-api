@@ -30,7 +30,7 @@ const IDEAS = [
   { img: 'photos', title: "Take photos at my sister's birthday", detail: 'Two hours of photos and short videos at a small party at home.', budget: 70000, price: '₹700' },
 ];
 let DRAFT = null; // { text, budget } carried from the home screen to the post form
-const COLOR = { open: '#5f6a5c',  queue: '#a16207', hosp: '#0f766e', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
+const COLOR = { open: '#5f6a5c',  queue: '#a16207', hosp: '#1c1c1a', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
 const ICON_OPEN = '<path d="M12 4v16M4 12h16"/>';
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(k === 'open' ? ICON_OPEN : ICON[k]) || ICON_OPEN}</svg>`;
 
@@ -266,7 +266,7 @@ async function pay(payment, gig) {
     const rz = new window.Razorpay({
       key: payment.keyId, amount: payment.amountPaise, currency: 'INR', order_id: payment.orderId,
       name: 'Mohalla', description: (gig.description || 'Gig').slice(0, 60),
-      prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#0f766e' },
+      prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#1c1c1a' },
       handler: async r => {
         try {
           await api('POST', '/payments/verify', { orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature });
@@ -827,7 +827,7 @@ function devSignIn() {
 
 async function clerkSignIn() {
   app.innerHTML = `<div class="signin"><h1>Sign in to Mohalla</h1><p>Continue with Google, or use your email and we'll send you a code. You'll add your phone number after signing in.</p><div id="clerk-in"></div></div>`;
-  window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#0f766e', borderRadius: '10px' } } });
+  window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#1c1c1a', borderRadius: '6px', fontFamily: 'Inter, system-ui, sans-serif' } } });
 }
 
 async function signOut() {
