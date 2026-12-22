@@ -2,7 +2,7 @@
   "name": "mohalla-api",
   "version": "0.1.0",
   "private": true,
-  "description": "Backend for Mohalla, a neighbourhood gig marketplace",
+  "description": "Backend for arcquests, a neighbourhood gig marketplace",
   "type": "module",
   "main": "src/server.js",
   "engines": {

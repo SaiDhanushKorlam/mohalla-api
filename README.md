@@ -1,6 +1,6 @@
-# Mohalla
+# arcquests
 
-Mohalla is a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
+arcquests is a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
 
 This repo is the whole application: the back end (`src/`) and the web app people use (`web/`), served together by one server. Open `/` and you land in the app at `/app/`.
 
@@ -73,7 +73,7 @@ The show-up payment is 40% of the gig, at least ₹50 and at most ₹300, never 
 
 ## Money flow
 
-All amounts are in paise. Payments go through Razorpay, never Mohalla's own account. Payment status moves `created` → `held` (paid at posting) → `released`, `refunded` or `partially_refunded` when the gig closes. Refunds are sent through the Razorpay API automatically. Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard using the `settlements` table.
+All amounts are in paise. Payments go through Razorpay, never arcquests' own account. Payment status moves `created` → `held` (paid at posting) → `released`, `refunded` or `partially_refunded` when the gig closes. Refunds are sent through the Razorpay API automatically. Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard using the `settlements` table.
 
 ## Matching
 

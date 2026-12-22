@@ -1,4 +1,4 @@
-// Real-browser end-to-end test: local Postgres+PostGIS, the Mohalla server in DEV_AUTH mode,
+// Real-browser end-to-end test: local Postgres+PostGIS, the arcquests server in DEV_AUTH mode,
 // and headless Chrome as three people (customer, helper, admin) running whole gigs.
 // Run: CHROME_PATH=/path/to/chrome npm run test:browser
 import fs from 'node:fs';
@@ -82,7 +82,7 @@ try {
   await (await helper.$('#h-id')).uploadFile(`${FIX}/id.png`);
   await helper.type('#h-upi', 'ramesh@okaxis');
   await clickText(helper, '#hf button', 'Start earning');
-  const okId = await waitText(helper, 'Mohalla is checking your ID');
+  const okId = await waitText(helper, 'arcquests is checking your ID');
   check('helper waits for ID check', okId, await helper.evaluate(() => 'ERR=' + (document.querySelector('#h-err')?.innerText) + ' | toast: ' + document.querySelector('#toast').innerText));
 
   // ---------- admin verifies ----------
@@ -195,7 +195,7 @@ try {
   await cust.waitForSelector('#mform textarea'); await sleep(150);
   await cust.select('#mform select', 'incomplete');
   await cust.type('#mform textarea', 'He left before my token number was called.');
-  await clickText(cust, '#mform button', 'Send to Mohalla');
+  await clickText(cust, '#mform button', 'Send to arcquests');
   const held = await waitText(cust, 'Payment is on hold');
   check('dispute: payment on hold', held);
   check('helper sees it under review', await waitText(helper, 'A problem was reported', 12000));

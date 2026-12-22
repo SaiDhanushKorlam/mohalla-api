@@ -1,6 +1,6 @@
 // All money is in paise (₹1 = 100 paise) so nothing is ever rounded twice.
 
-export const COMMISSION_RATE = 0.03; // hard cap: Mohalla never takes more than 3% from a helper
+export const COMMISSION_RATE = 0.03; // hard cap: arcquests never takes more than 3% from a helper
 
 // Flat booking fee paid by the customer, by gig value.
 const FEE_TIERS = [
@@ -52,7 +52,7 @@ export const RULES = {
 
 /**
  * Who gets what when a gig closes. Amounts always add up to what the customer paid
- * (refund + helper + platform = budget + booking fee). Credits are extra, paid by Mohalla.
+ * (refund + helper + platform = budget + booking fee). Credits are extra, paid by arcquests.
  * outcome: completed | cancelled_before_match | cancelled_before_trip | cancelled_after_trip |
  *          customer_no_show | helper_no_show | expired | dispute_resolved (needs refundPercent 0, 50 or 100)
  */

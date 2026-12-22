@@ -1,4 +1,4 @@
--- Mohalla database schema. Already applied to the Neon project "mohalla".
+-- arcquests database schema. Already applied to the Neon project "mohalla".
 -- Run this file only to recreate the database somewhere else (psql "$DATABASE_URL" -f db/schema.sql).
 
 CREATE EXTENSION IF NOT EXISTS postgis;
