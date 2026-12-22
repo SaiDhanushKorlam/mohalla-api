@@ -1,9 +1,14 @@
 // All money is in paise (₹1 = 100 paise) so nothing is ever rounded twice.
 
-// arcquests takes 3% in all, split evenly: 1.5% is added to what the customer pays (the service fee)
-// and 1.5% comes out of the helper's share. There is no flat booking fee.
-export const COMMISSION_RATE = 0.015;   // from the helper
-export const SERVICE_FEE_RATE = 0.015;  // added for the customer
+// arcquests takes 3.4% in all, split evenly: 1.7% is added to what the customer pays (the service fee)
+// and 1.7% comes out of the helper's share. There is no flat booking fee.
+export const COMMISSION_RATE = 0.017;   // from the helper
+export const SERVICE_FEE_RATE = 0.017;  // added for the customer
+
+// Razorpay keeps its fee (2% + 18% GST = 2.36% of the payment) even when money is refunded,
+// so every refund is the net amount: what would come back, minus that fee.
+export const GATEWAY_RATE = 0.0236;
+export const gatewayFee = paidPaise => Math.round(paidPaise * GATEWAY_RATE);
 
 // Kept under its old name because the database column is booking_fee_paise.
 export function bookingFee(budgetPaise) {
@@ -19,6 +24,7 @@ export function quote(budgetPaise) {
     bookingFeePaise: fee,
     commissionPaise: commission,
     customerPaysPaise: budgetPaise + fee,
+    refundDeductionPaise: gatewayFee(budgetPaise + fee),
     helperGetsPaise: budgetPaise - commission,
   };
 }
@@ -48,19 +54,23 @@ export const RULES = {
 
 /**
  * Who gets what when a gig closes. Amounts always add up to what the customer paid
- * (refund + helper + platform = budget + booking fee). Credits are extra, paid by arcquests.
+ * (refund + helper + platform = budget + service fee). Every refund is net of Razorpay's fee,
+ * which arcquests has already paid. Credits are extra, paid by arcquests.
  * outcome: completed | cancelled_before_match | cancelled_before_trip | cancelled_after_trip |
  *          customer_no_show | helper_no_show | expired | dispute_resolved (needs refundPercent 0, 50 or 100)
  */
 export function settlement(outcome, { budgetPaise, bookingFeePaise, commissionPaise }, { refundPercent } = {}) {
   const paid = budgetPaise + bookingFeePaise;
-  const out = (refund, helper, credit = 0) => ({
+  const out = (gross, helper, credit = 0) => {
+    const refund = gross > 0 ? Math.max(0, gross - gatewayFee(paid)) : 0;
+    return {
     outcome,
     customerRefundPaise: refund,
     helperPayoutPaise: helper,
     platformKeepPaise: paid - refund - helper,
     customerCreditPaise: credit,
-  });
+  };
+  };
   switch (outcome) {
     case 'completed':
       return out(0, budgetPaise - commissionPaise);
@@ -68,7 +78,7 @@ export function settlement(outcome, { budgetPaise, bookingFeePaise, commissionPa
     case 'expired':
       return out(paid, 0);
     case 'cancelled_before_trip':
-      return out(budgetPaise, 0); // booking fee kept: it covers the payment cost of the refund
+      return out(budgetPaise, 0); // service fee kept
     case 'cancelled_after_trip':
     case 'customer_no_show': {
       const fee = showUpFee(budgetPaise);
@@ -104,6 +114,6 @@ export function cancellationPolicy(budgetPaise) {
       row(`You are not there or not answering after ${RULES.waitMinutes} minutes`, 'customer_no_show'),
       { ...row('Helper never comes', 'helper_no_show'), plusCreditPaise: HELPER_NO_SHOW_CREDIT_PAISE },
     ],
-    note: `After the job, you have ${RULES.confirmHours} hours to confirm or report a problem. If you do neither, the helper is paid.`,
+    note: `Refunds are the amount shown, after the payment gateway's ${(GATEWAY_RATE * 100).toFixed(2)}% fee, which is not returned to us. After the job, you have ${RULES.confirmHours} hours to confirm or report a problem. If you do neither, the helper is paid.`,
   };
 }

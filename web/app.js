@@ -366,7 +366,7 @@ async function viewPost() {
     $('#p-bout').textContent = rs(b);
     const p = await api('GET', `/policy/cancellation?budgetPaise=${b}`);
     const q = await api('GET', `/quote?budgetPaise=${b}`);
-    $('#p-keep').textContent = `Plus a ${rs(q.bookingFeePaise)} service fee (1.5%). The helper keeps ${rs(q.helperGetsPaise)} (98.5%).`;
+    $('#p-keep').textContent = `Plus a ${rs(q.bookingFeePaise)} service fee (1.7%). The helper keeps ${rs(q.helperGetsPaise)} (98.3%).`;
     $('#p-pol').innerHTML = p.rows.map(r => `<div class="prow"><span>${esc(r.stage)}</span><b>${rs(r.youGetBackPaise)}${r.plusCreditPaise ? ` + ${rs(r.plusCreditPaise)} credit` : ''} back</b></div>`).join('');
     $('#p-polnote').textContent = p.note;
     payAmount = Math.max(0, p.youPayPaise - (ME.credit_paise || 0));
@@ -482,7 +482,7 @@ async function customerGig(g) {
         async () => { await api('POST', `/gigs/${g.id}/cancel`); toast('Cancelled.'); route(); });
     }
     if (a === 'report') reportProblem(g);
-    if (a === 'noshow') modal(`<h2>${esc(first)} never came?</h2><p>You get ${rs(g.price.budgetPaise + g.price.bookingFeePaise)} back plus ₹50 credit, and ${esc(first)} gets a strike.</p><p class="err"></p><div class="row"><button class="btn danger">Report no-show</button><button type="button" class="btn ghost" data-close>Wait a bit more</button></div>`,
+    if (a === 'noshow') modal(`<h2>${esc(first)} never came?</h2><p>You get ${rs(policy.rows[4].youGetBackPaise)} back plus ₹50 credit, and ${esc(first)} gets a strike.</p><p class="err"></p><div class="row"><button class="btn danger">Report no-show</button><button type="button" class="btn ghost" data-close>Wait a bit more</button></div>`,
       async () => { await api('POST', `/gigs/${g.id}/helper-no-show`); ME = await api('GET', '/me'); toast('Refund on its way.'); route(); });
     if (b.dataset.rate) {
       const n = +b.dataset.rate;
@@ -677,7 +677,7 @@ function helperSetup(editing = false) {
   app.innerHTML = `<form id="hf" class="grid2" novalidate>
     <section class="stack">
       <h1>${editing ? 'Your helper profile' : 'Earn by helping people'}</h1>
-      <p>You keep 98.5% of every gig. Tell us roughly where you live. Requests come to the closest helpers first, and you choose which to take.</p>
+      <p>You keep 98.3% of every gig. Tell us roughly where you live. Requests come to the closest helpers first, and you choose which to take.</p>
       <div class="f"><b>Roughly where you live</b><div id="h-map" class="map"></div>
         <div class="row"><button type="button" class="btn ghost small" id="h-loc">Use my location</button><span class="note">Stored rounded to about 100 m. Customers never see it.</span></div></div>
     </section>
@@ -790,12 +790,12 @@ async function viewAdmin() {
       }
       if (b.dataset.resolve) {
         const d = disputes.find(x => x.id === b.dataset.resolve);
-        const fee = d.booking_fee_paise, bud = d.budget_paise;
+        const fee = d.booking_fee_paise, bud = d.budget_paise, gw = Math.round((bud + fee) * 0.0236);
         modal(`<h2>Decide this dispute</h2>
           <label class="f">Refund to the customer<select name="pct">
-            <option value="0">None: helper paid in full (${rs(bud - Math.floor(bud * 0.015))})</option>
-            <option value="50">Half: ${rs(Math.round(bud / 2))} back</option>
-            <option value="100">Full: ${rs(bud + fee)} back, helper gets nothing</option></select></label>
+            <option value="0">None: helper paid in full (${rs(bud - Math.floor(bud * 0.017))})</option>
+            <option value="50">Half: ${rs(Math.max(0, Math.round(bud / 2) - gw))} back</option>
+            <option value="100">Full: ${rs(Math.max(0, bud + fee - gw))} back, helper gets nothing</option></select></label>
           <label class="f">Strike<select name="strike"><option value="">No strike</option><option value="${esc(d.customer_id)}">Customer</option><option value="${esc(d.helper_id)}">Helper</option></select></label>
           <label class="f">Reason (both sides see this)<textarea name="note" required minlength="5"></textarea></label>
           <p class="err"></p>

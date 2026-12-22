@@ -42,18 +42,18 @@ Notifications are by polling for now: the open screen refreshes every few second
 
 ## Who gets what
 
-The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up to exactly what the customer paid. For a ₹500 gig (customer pays ₹507.50: the ₹500 plus a 1.5% service fee):
+The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up to exactly what the customer paid. arcquests takes 3.4%: a 1.7% service fee added for the customer and 1.7% from the helper's share. Razorpay keeps its fee (2% + GST = 2.36%) even on refunds, so **every refund is net of that fee**. For a ₹500 gig (customer pays ₹508.50; Razorpay's fee is ₹12):
 
 | Outcome | Customer gets back | Helper gets | Notes |
 | --- | --- | --- | --- |
-| Job done | ₹0 | ₹492.50 | 1.5% from the helper + 1.5% service fee = 3% to arcquests |
-| Cancelled before a helper accepts | ₹507.50 | ₹0 | Everything back |
-| Cancelled after accept, before the helper sets off | ₹500 | ₹0 | Service fee kept |
-| Cancelled once the helper is on the way or has arrived | ₹300 | ₹200 | Show-up payment |
-| Customer not there (after 15 min wait and 2 calls) | ₹300 | ₹200 | Show-up payment; customer strike |
-| Helper never comes (30 min after the agreed time, no check-in) | ₹507.50 + ₹50 credit | ₹0 | Helper strike |
-| Nobody accepts in 30 minutes | ₹507.50 | ₹0 | |
-| Dispute decided 0% / 50% / 100% refund | ₹0 / ₹250 / ₹507.50 | ₹492.50 / ₹246.25 / ₹0 | Decided by an admin |
+| Job done | ₹0 | ₹491.50 | ₹17 to arcquests, ₹12 of it to Razorpay |
+| Cancelled before a helper accepts | ₹496.50 | ₹0 | Everything minus the gateway fee |
+| Cancelled after accept, before the helper sets off | ₹488 | ₹0 | Service fee and gateway fee kept |
+| Cancelled once the helper is on the way or has arrived | ₹288 | ₹200 | Show-up payment |
+| Customer not there (after 15 min wait and 2 calls) | ₹288 | ₹200 | Show-up payment; customer strike |
+| Helper never comes (30 min after the agreed time, no check-in) | ₹496.50 + ₹50 credit | ₹0 | Helper strike |
+| Nobody accepts in 30 minutes | ₹496.50 | ₹0 | |
+| Dispute decided 0% / 50% / 100% refund | ₹0 / ₹238 / ₹496.50 | ₹491.50 / ₹245.75 / ₹0 | Decided by an admin |
 
 The show-up payment is 40% of the gig, at least ₹50 and at most ₹300, never more than the gig itself. Credit is used automatically on the customer's next gig.
 
@@ -105,7 +105,7 @@ To try the app locally without Clerk, add `DEV_AUTH=1` to `.env`: you sign in by
 
 ## Tests
 
-- `npm test`: every money rule (3% split 1.5% + 1.5%, show-up limits, each outcome adds up, dispute splits).
+- `npm test`: every money rule (3.4% split 1.7% + 1.7%, net refunds, show-up limits, each outcome adds up, dispute splits).
 - `npm run test:e2e`: the whole back end against an in-memory Postgres with PostGIS, 50 checks. Codes, check-in distance, photo proof, auto-release, every cancellation stage, both kinds of no-show, backing out, disputes, strikes and suspension, credit, expiry. No accounts needed.
 - `npm run test:browser`: the web app in headless Chrome, 45 checks. A helper signs up with an ID photo, an admin verifies them, a customer posts and pays; then a full gig with check-in (refused 650 m away, accepted near the pin), wrong and right codes, rating; a gig with photo start and proof, a dispute and an admin's 50/50 decision; and a cancellation that pays the helper for coming. Needs Chrome (`CHROME_PATH`).
 
