@@ -66,6 +66,7 @@ const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'we
 app.use('/app', express.static(webDir, { maxAge: '5m', index: 'index.html' }));
 // The landing page lives at the root; the app at /app.
 app.get('/', (_req, res) => res.sendFile(path.join(webDir, 'landing.html')));
+app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(webDir, 'favicon.ico'), { maxAge: '7d' }));
 
 app.use(express.json({ limit: '100kb' }));
 if (!DEV_AUTH) app.use(clerkMiddleware());
