@@ -17,6 +17,8 @@ const app = express();
 app.set('trust proxy', 1); // Render sits in front of the app
 
 // The web app loads Clerk, Razorpay Checkout, Leaflet and Google Fonts; photos may come from Backblaze.
+// Clerk's bot checks need challenges.cloudflare.com and *.protect.clerk.com (any port) or sign-in fails with
+// "We couldn't verify your browser". See clerk.com/docs/guides/secure/best-practices/csp-headers.
 const clerk = clerkFrontendApi();
 const b2 = process.env.STORAGE_DRIVER !== 'neon' && process.env.B2_ENDPOINT ? new URL(process.env.B2_ENDPOINT).origin : null;
 const b2Bucket = b2 && process.env.B2_BUCKET ? b2.replace('://', `://${process.env.B2_BUCKET}.`) : null;
@@ -25,12 +27,12 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: list("'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com', clerk && `https://${clerk}`, 'https://challenges.cloudflare.com'),
+      scriptSrc: list("'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://checkout.razorpay.com', clerk && `https://${clerk}`, 'https://challenges.cloudflare.com', 'https://*.protect.clerk.com'),
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       imgSrc: list("'self'", 'data:', 'blob:', 'https://cdn.jsdelivr.net', 'https://tile.openstreetmap.org', 'https://*.tile.openstreetmap.org', 'https://img.clerk.com', b2, b2Bucket),
-      connectSrc: list("'self'", clerk && `https://${clerk}`, 'https://*.razorpay.com', b2, b2Bucket),
-      frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://challenges.cloudflare.com'],
+      connectSrc: list("'self'", clerk && `https://${clerk}`, 'https://*.protect.clerk.com:*', 'https://*.razorpay.com', b2, b2Bucket),
+      frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://challenges.cloudflare.com', 'https://*.protect.clerk.com'],
       workerSrc: ["'self'", 'blob:'],
       formAction: ["'self'"],
     },
