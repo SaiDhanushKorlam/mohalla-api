@@ -86,7 +86,7 @@ check('admin verifies helpers', r.json.police_verified === true, r.json);
 
 // ---------- policy shown before paying ----------
 r = await call(null, 'GET', '/policy/cancellation?budgetPaise=50000');
-check('policy: ₹529 paid, ₹300 back once the helper is on the way', r.json.youPayPaise === 52900 && r.json.rows[2].youGetBackPaise === 30000, r.json);
+check('policy: ₹507.50 paid, ₹300 back once the helper is on the way', r.json.youPayPaise === 50750 && r.json.rows[2].youGetBackPaise === 30000, r.json);
 r = await call(null, 'GET', '/policy/cancellation?budgetPaise=320000');
 check('policy: show-up capped at ₹300 on a big gig', r.json.rows[2].helperGetsPaise === 30000, r.json);
 r = await call('asha', 'POST', '/gigs', { category: 'form', description: 'Pension form', when: 'Now', ...PIN, budgetPaise: 50000 });
@@ -113,7 +113,7 @@ check('form help needs the code, not a photo', r.status === 400 && r.json.error 
 r = await call('ramesh', 'POST', `/gigs/${id}/start`, { code: codes.start });
 check('right start code starts the job', r.json.status === 'in_progress', r.json);
 r = await call('ramesh', 'POST', `/gigs/${id}/complete`, { code: codes.end });
-check('end code closes the job', r.json.status === 'done' && r.json.settlement.helper_payout_paise === 49500, r.json);
+check('end code closes the job', r.json.status === 'done' && r.json.settlement.helper_payout_paise === 49250, r.json);
 r = await call('asha', 'GET', `/gigs/${id}/timeline`);
 const kinds = r.json.map(e => e.kind).join(',');
 check('timeline records every step', ['posted', 'matched', 'on_the_way', 'check_in_refused', 'check_in', 'start_code_wrong', 'start_code_ok', 'end_code_ok', 'settled'].every(k => kinds.includes(k)), kinds);
@@ -144,14 +144,14 @@ await call('ramesh', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhot
 await call('ramesh', 'POST', `/gigs/${id}/complete`, { photoUploadId: await jobPhoto('ramesh') });
 await sql(`UPDATE gigs SET auto_release_at = now() - interval '1 minute' WHERE id = $1`, [id]);
 let s = await waitFor(() => settlementOf(id));
-check('no reply in 24 h: helper paid automatically', s?.outcome === 'completed' && s.helper_payout_paise === 49500, s);
+check('no reply in 24 h: helper paid automatically', s?.outcome === 'completed' && s.helper_payout_paise === 49250, s);
 
 // ---------- 4. cancellations by stage ----------
 await sql(`UPDATE helpers SET available = false`); // nobody around
 r = await post('asha');
 id = r.json.gig.id;
 r = await call('asha', 'POST', `/gigs/${id}/cancel`);
-check('cancel before a helper accepts: everything back', r.json.settlement.customer_refund_paise === 52900, r.json);
+check('cancel before a helper accepts: everything back', r.json.settlement.customer_refund_paise === 50750, r.json);
 await sql(`UPDATE helpers SET available = true`);
 
 id = await matched('asha', 'ramesh');
@@ -194,7 +194,7 @@ r = await call('neha', 'POST', `/gigs/${id}/helper-no-show`);
 check('too early to report a no-show', r.status === 409 && r.json.error === 'too_early', r.json);
 await sql(`UPDATE gigs SET matched_at = now() - interval '31 minutes' WHERE id = $1`, [id]);
 r = await call('neha', 'POST', `/gigs/${id}/helper-no-show`);
-check('helper no-show: everything back plus ₹50 credit', r.json.status === 'helper_no_show' && r.json.settlement.customer_refund_paise === 52900 && r.json.settlement.customer_credit_paise === 5000, r.json);
+check('helper no-show: everything back plus ₹50 credit', r.json.status === 'helper_no_show' && r.json.settlement.customer_refund_paise === 50750 && r.json.settlement.customer_credit_paise === 5000, r.json);
 r = await call('ramesh', 'GET', '/me');
 check('helper gets a strike', r.json.strikes_recent === 1, r.json);
 r = await call('neha', 'GET', '/me');
@@ -241,7 +241,7 @@ const disp = r.json.find(d => d.gig_id === id);
 check('admin sees the dispute with evidence', disp && disp.arrival_distance_m < 60, r.json);
 await sql(`INSERT INTO strikes (user_id, gig_id, reason, given_by) VALUES ('ravi', $1, 'test', 'test')`, [id]);
 r = await call('boss', 'POST', `/admin/disputes/${disp.id}/resolve`, { refundPercent: 50, note: 'Token photo shows queue not finished; split.', strikeUserId: 'ravi' });
-check('admin splits 50/50', r.json.settlement.customerRefundPaise === 25000 && r.json.settlement.helperPayoutPaise === 24750, r.json);
+check('admin splits 50/50', r.json.settlement.customerRefundPaise === 25000 && r.json.settlement.helperPayoutPaise === 24625, r.json);
 
 // ---------- 9. three strikes ----------
 r = await call('ravi', 'GET', '/me');
@@ -270,7 +270,7 @@ r = await post('asha');
 id = r.json.gig.id;
 await sql(`UPDATE gigs SET created_at = now() - interval '31 minutes', next_wave_at = NULL WHERE id = $1`, [id]);
 s = await waitFor(() => settlementOf(id));
-check('expired after 30 min: everything back', s?.outcome === 'expired' && s.customer_refund_paise === 52900, s);
+check('expired after 30 min: everything back', s?.outcome === 'expired' && s.customer_refund_paise === 50750, s);
 
 console.log(`\n${passes} passed, ${fails} failed`);
 console.log(fails ? 'SOME FAILED' : 'ALL PASSED');

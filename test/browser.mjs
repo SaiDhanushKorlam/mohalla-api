@@ -114,7 +114,7 @@ try {
   check('cannot post without ticking the policy', await waitText(cust, 'tick the refund policy', 3000));
   await tap(cust, '#p-agree');
   const payLabel = await cust.$eval('#p-pay', b => b.textContent);
-  check('pay button shows the total', /Pay ₹529 and post/.test(payLabel), payLabel);
+  check('pay button shows the total', /Pay ₹507.50 and post/.test(payLabel), payLabel);
   await tap(cust, '#p-pay');
   await cust.waitForFunction(() => location.hash.startsWith('#gig-'), { timeout: 10000 });
   check('gig page: paid, finding a helper', await waitText(cust, 'Paid. Showing it to verified helpers'));

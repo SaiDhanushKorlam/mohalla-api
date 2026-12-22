@@ -1,17 +1,13 @@
 // All money is in paise (₹1 = 100 paise) so nothing is ever rounded twice.
 
-export const COMMISSION_RATE = 0.01; // arcquests takes 1% from a helper, never more
+// arcquests takes 3% in all, split evenly: 1.5% is added to what the customer pays (the service fee)
+// and 1.5% comes out of the helper's share. There is no flat booking fee.
+export const COMMISSION_RATE = 0.015;   // from the helper
+export const SERVICE_FEE_RATE = 0.015;  // added for the customer
 
-// Flat booking fee paid by the customer, by gig value.
-const FEE_TIERS = [
-  { max: 29999, fee: 1900 },    // under ₹300 -> ₹19
-  { max: 100000, fee: 2900 },   // up to ₹1,000 -> ₹29
-  { max: 250000, fee: 4900 },   // up to ₹2,500 -> ₹49
-  { max: Infinity, fee: 9900 }, // above -> ₹99
-];
-
+// Kept under its old name because the database column is booking_fee_paise.
 export function bookingFee(budgetPaise) {
-  return FEE_TIERS.find(t => budgetPaise <= t.max).fee;
+  return Math.round(budgetPaise * SERVICE_FEE_RATE);
 }
 
 export function quote(budgetPaise) {
