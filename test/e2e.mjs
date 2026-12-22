@@ -113,7 +113,7 @@ check('form help needs the code, not a photo', r.status === 400 && r.json.error 
 r = await call('ramesh', 'POST', `/gigs/${id}/start`, { code: codes.start });
 check('right start code starts the job', r.json.status === 'in_progress', r.json);
 r = await call('ramesh', 'POST', `/gigs/${id}/complete`, { code: codes.end });
-check('end code closes the job', r.json.status === 'done' && r.json.settlement.helper_payout_paise === 48500, r.json);
+check('end code closes the job', r.json.status === 'done' && r.json.settlement.helper_payout_paise === 49500, r.json);
 r = await call('asha', 'GET', `/gigs/${id}/timeline`);
 const kinds = r.json.map(e => e.kind).join(',');
 check('timeline records every step', ['posted', 'matched', 'on_the_way', 'check_in_refused', 'check_in', 'start_code_wrong', 'start_code_ok', 'end_code_ok', 'settled'].every(k => kinds.includes(k)), kinds);
@@ -144,7 +144,7 @@ await call('ramesh', 'POST', `/gigs/${id}/start`, { photoUploadId: await jobPhot
 await call('ramesh', 'POST', `/gigs/${id}/complete`, { photoUploadId: await jobPhoto('ramesh') });
 await sql(`UPDATE gigs SET auto_release_at = now() - interval '1 minute' WHERE id = $1`, [id]);
 let s = await waitFor(() => settlementOf(id));
-check('no reply in 24 h: helper paid automatically', s?.outcome === 'completed' && s.helper_payout_paise === 48500, s);
+check('no reply in 24 h: helper paid automatically', s?.outcome === 'completed' && s.helper_payout_paise === 49500, s);
 
 // ---------- 4. cancellations by stage ----------
 await sql(`UPDATE helpers SET available = false`); // nobody around
@@ -241,7 +241,7 @@ const disp = r.json.find(d => d.gig_id === id);
 check('admin sees the dispute with evidence', disp && disp.arrival_distance_m < 60, r.json);
 await sql(`INSERT INTO strikes (user_id, gig_id, reason, given_by) VALUES ('ravi', $1, 'test', 'test')`, [id]);
 r = await call('boss', 'POST', `/admin/disputes/${disp.id}/resolve`, { refundPercent: 50, note: 'Token photo shows queue not finished; split.', strikeUserId: 'ravi' });
-check('admin splits 50/50', r.json.settlement.customerRefundPaise === 25000 && r.json.settlement.helperPayoutPaise === 24250, r.json);
+check('admin splits 50/50', r.json.settlement.customerRefundPaise === 25000 && r.json.settlement.helperPayoutPaise === 24750, r.json);
 
 // ---------- 9. three strikes ----------
 r = await call('ravi', 'GET', '/me');

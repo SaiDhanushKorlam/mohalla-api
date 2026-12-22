@@ -1,6 +1,6 @@
 # arcquests
 
-arcquests is a neighbourhood gig marketplace: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
+arcquests is a gig marketplace for in-person help: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
 
 This repo is the whole application: the back end (`src/`) and the web app people use (`web/`), served together by one server. Open `/` and you land in the app at `/app/`.
 
@@ -20,7 +20,7 @@ Mobile-first, plain JavaScript with no build step (`web/index.html`, `web/app.cs
 | Need help | customer | Signboards for each job type, the customer's live and past gigs |
 | Post a gig | customer | Description, when, map pin with a "we serve this spot" check, landmark, budget, the refund table, policy tick box, Razorpay payment |
 | Gig page | customer | Progress, the start and end codes, helper's name and phone, live distance while they travel, proof photos, the 24-hour countdown, confirm, cancel (with the exact refund), report a problem, "never came" (unlocks 30 minutes after the agreed time), rating, full timeline |
-| Earn | helper | Sign-up with job types, home pin, travel radius, UPI ID and ID photo; online/offline switch; offers with a 60-second countdown; jobs list; strikes |
+| Earn | helper | Sign-up with home pin, UPI ID and ID photo; online/offline switch; offers with a 60-second countdown; jobs list; strikes |
 | Job page | helper | On my way (shares live location), I've arrived (checks the phone's location against the pin), start code or photo at the spot, end code or proof photo, "customer not here" with the 15-minute wait and call count, report a problem, back out, rating |
 | Admin | admins | Helpers waiting for ID or police checks, with their ID photos; open disputes with check-in distance, times, call count, photos and the full timeline; decide 0, 50 or 100% and give a strike |
 
@@ -46,14 +46,14 @@ The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up t
 
 | Outcome | Customer gets back | Helper gets | Notes |
 | --- | --- | --- | --- |
-| Job done | ₹0 | ₹485 | 3% commission |
+| Job done | ₹0 | ₹495 | 1% commission |
 | Cancelled before a helper accepts | ₹529 | ₹0 | Everything back |
 | Cancelled after accept, before the helper sets off | ₹500 | ₹0 | Booking fee kept |
 | Cancelled once the helper is on the way or has arrived | ₹300 | ₹200 | Show-up payment |
 | Customer not there (after 15 min wait and 2 calls) | ₹300 | ₹200 | Show-up payment; customer strike |
 | Helper never comes (30 min after the agreed time, no check-in) | ₹529 + ₹50 credit | ₹0 | Helper strike |
 | Nobody accepts in 30 minutes | ₹529 | ₹0 | |
-| Dispute decided 0% / 50% / 100% refund | ₹0 / ₹250 / ₹529 | ₹485 / ₹242.50 / ₹0 | Decided by an admin |
+| Dispute decided 0% / 50% / 100% refund | ₹0 / ₹250 / ₹529 | ₹495 / ₹247.50 / ₹0 | Decided by an admin |
 
 The show-up payment is 40% of the gig, at least ₹50 and at most ₹300, never more than the gig itself. Credit is used automatically on the customer's next gig.
 
@@ -77,9 +77,9 @@ All amounts are in paise. Payments go through Razorpay, never arcquests' own acc
 
 ## Matching
 
-1. `run_wave()` in the database finds helpers who are available, ID-verified, not suspended, police-checked where the category needs it, offer that category, and whose travel radius covers the pin.
+1. `run_wave()` in the database finds helpers who are available, ID-verified, not suspended, police-checked where the category needs it, and within the current search ring of the pin.
 2. The nearest 5 (in 250 m bands, then by rating, then whoever was offered work longest ago) get a push and 60 seconds to accept.
-3. If nobody accepts, the next 5 are offered, widening from 2 km to 3 km to 5 km. If everyone in a wave declines, the next wave goes out at once. If a helper backs out, everyone except those who declined can be offered it again.
+3. If nobody accepts, the next 5 are offered, widening from 2 km to 3, 5, 10, 25 and finally 50 km, closest helpers first, like Uber or Ola. If everyone in a wave declines, the next wave goes out at once. If a helper backs out, everyone except those who declined can be offered it again.
 4. `accept_offer()` makes sure only the first accept wins.
 
 Helpers see the job, the pay and a rounded distance, but not the exact pin or landmark, until they accept. Helper homes are stored rounded to about 110 m.
@@ -105,7 +105,7 @@ To try the app locally without Clerk, add `DEV_AUTH=1` to `.env`: you sign in by
 
 ## Tests
 
-- `npm test`: every money rule (3% cap, fee tiers, show-up limits, each outcome adds up, dispute splits).
+- `npm test`: every money rule (1% commission, fee tiers, show-up limits, each outcome adds up, dispute splits).
 - `npm run test:e2e`: the whole back end against an in-memory Postgres with PostGIS, 50 checks. Codes, check-in distance, photo proof, auto-release, every cancellation stage, both kinds of no-show, backing out, disputes, strikes and suspension, credit, expiry. No accounts needed.
 - `npm run test:browser`: the web app in headless Chrome, 45 checks. A helper signs up with an ID photo, an admin verifies them, a customer posts and pays; then a full gig with check-in (refused 650 m away, accepted near the pin), wrong and right codes, rating; a gig with photo start and proof, a dispute and an admin's 50/50 decision; and a cancellation that pays the helper for coming. Needs Chrome (`CHROME_PATH`).
 
@@ -121,7 +121,7 @@ All routes except the first five need a Clerk session token (`Authorization: Bea
 | GET | /quote?budgetPaise | anyone | Fee, commission, what the helper gets |
 | GET | /policy/cancellation?budgetPaise | anyone | Refund at every stage, for checkout |
 | GET, PATCH | /me | user | Profile, credit, strikes, suspension |
-| PUT | /helper | user | Become a helper: categories, home pin, radius, UPI ID |
+| PUT | /helper | user | Become a helper: home pin, UPI ID |
 | PATCH | /helper/availability | helper | Go online or offline |
 | PUT | /helper/push-token | helper | Register the phone for offers |
 | POST | /gigs | customer | Post a gig (`acceptPolicy: true`); returns the Razorpay order |

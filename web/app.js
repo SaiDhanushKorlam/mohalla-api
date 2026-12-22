@@ -291,7 +291,7 @@ async function viewHome() {
   const live = gigs.filter(g => !CLOSED.includes(g.status));
   const past = gigs.filter(g => CLOSED.includes(g.status));
   app.innerHTML = `<div class="page">
-    <div class="pagehead"><h1>What do you need done?</h1><p class="sub">Say it in your own words. Someone verified nearby takes it, and is paid only when it's done.</p></div>
+    <div class="pagehead"><h1>What do you need done?</h1><p class="sub">Say it in your own words. A verified helper takes it, and is paid only when it's done.</p></div>
     ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
     ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
     <form class="compose" id="cf">
@@ -366,7 +366,7 @@ async function viewPost() {
     $('#p-bout').textContent = rs(b);
     const p = await api('GET', `/policy/cancellation?budgetPaise=${b}`);
     const q = await api('GET', `/quote?budgetPaise=${b}`);
-    $('#p-keep').textContent = `Plus a ${rs(q.bookingFeePaise)} booking fee. The helper keeps ${rs(q.helperGetsPaise)} (97%).`;
+    $('#p-keep').textContent = `Plus a ${rs(q.bookingFeePaise)} booking fee. The helper keeps ${rs(q.helperGetsPaise)} (99%).`;
     $('#p-pol').innerHTML = p.rows.map(r => `<div class="prow"><span>${esc(r.stage)}</span><b>${rs(r.youGetBackPaise)}${r.plusCreditPaise ? ` + ${rs(r.plusCreditPaise)} credit` : ''} back</b></div>`).join('');
     $('#p-polnote').textContent = p.note;
     payAmount = Math.max(0, p.youPayPaise - (ME.credit_paise || 0));
@@ -634,7 +634,7 @@ async function viewEarn() {
       <div class="panel">
         <div class="between"><b>${h.available ? 'You are online' : 'You are offline'}</b>
           <button class="btn ${h.available ? 'ghost' : ''}" data-act="toggle">${h.available ? 'Go offline' : 'Go online'}</button></div>
-        <p class="note">${h.available ? `Offers within ${h.radius_m / 1000} km of home appear below. Each lasts a minute; the first to accept gets it.` : 'Go online to get gig offers.'}</p>
+        <p class="note">${h.available ? 'Offers appear below, closest first, with how far away each one is. Each lasts a minute; the first to accept gets it.' : 'Go online to get gig offers.'}</p>
       </div>
       <div id="offers" class="stack"></div>
     </section>
@@ -656,7 +656,7 @@ async function viewEarn() {
     el.innerHTML = offers.length ? offers.map(o => `<div class="gig">${head('open', o.description, `${o.when} · ${(o.distanceM / 1000).toFixed(1)} km away`, o.youGetPaise)}
         <div class="row"><button class="btn" data-accept="${o.gigId}">Take it, earn ${rs(o.youGetPaise)}</button><button class="btn ghost" data-decline="${o.gigId}">No thanks</button>
         <span class="note">Offer ends in <span data-until="${o.expiresAt}">${left(new Date(o.expiresAt) - Date.now())}</span></span></div></div>`).join('')
-      : '<p class="empty">No offers right now. They pop up here when someone nearby posts a gig.</p>';
+      : '<p class="empty">No offers right now. They pop up here when someone posts a gig near you.</p>';
   };
   drawOffers(); every(drawOffers, 4000);
 
@@ -676,13 +676,12 @@ function helperSetup(editing = false) {
   const home = h?.lat ? { lat: h.lat, lng: h.lng } : { ...CFG.mapCenter };
   app.innerHTML = `<form id="hf" class="grid2" novalidate>
     <section class="stack">
-      <h1>${editing ? 'Your helper profile' : 'Earn by helping neighbours'}</h1>
-      <p>You keep 97% of every gig. Tell us roughly where you live and how far you'll travel; you'll get requests from people nearby and choose which to take.</p>
+      <h1>${editing ? 'Your helper profile' : 'Earn by helping people'}</h1>
+      <p>You keep 99% of every gig. Tell us roughly where you live. Requests come to the closest helpers first, and you choose which to take.</p>
       <div class="f"><b>Roughly where you live</b><div id="h-map" class="map"></div>
         <div class="row"><button type="button" class="btn ghost small" id="h-loc">Use my location</button><span class="note">Stored rounded to about 100 m. Customers never see it.</span></div></div>
     </section>
     <aside class="panel shadow">
-      <label class="f">How far will you travel?<select id="h-radius">${[1000, 2000, 3000, 5000].map(r => `<option value="${r}" ${(h?.radius_m || 2000) === r ? 'selected' : ''}>${r / 1000} km</option>`).join('')}</select></label>
       <label class="f">UPI ID for payouts<input id="h-upi" placeholder="name@okbank" autocomplete="off"></label>
       <label class="f">Photo of your ID (Aadhaar, voter ID or licence)<input type="file" id="h-id" accept="image/*"></label>
       <p class="note">Only arcquests staff see your ID, to verify you before your first job.</p>
@@ -705,7 +704,7 @@ function helperSetup(editing = false) {
     try {
       if (phone) await api('PATCH', '/me', { phone });
       const upi = $('#h-upi').value.trim();
-      await api('PUT', '/helper', { categories: ['open'], lat: pos.lat, lng: pos.lng, radiusM: +$('#h-radius').value, upiId: upi || undefined });
+      await api('PUT', '/helper', { categories: ['open'], lat: pos.lat, lng: pos.lng, upiId: upi || undefined });
       if (idFile) await upload('id_proof', idFile);
       toast(editing ? 'Saved.' : 'Thanks! We will verify your ID soon.');
       location.hash = '#earn'; route();
@@ -794,7 +793,7 @@ async function viewAdmin() {
         const fee = d.booking_fee_paise, bud = d.budget_paise;
         modal(`<h2>Decide this dispute</h2>
           <label class="f">Refund to the customer<select name="pct">
-            <option value="0">None: helper paid in full (${rs(bud - Math.floor(bud * 0.03))})</option>
+            <option value="0">None: helper paid in full (${rs(bud - Math.floor(bud * 0.01))})</option>
             <option value="50">Half: ${rs(Math.round(bud / 2))} back</option>
             <option value="100">Full: ${rs(bud + fee)} back, helper gets nothing</option></select></label>
           <label class="f">Strike<select name="strike"><option value="">No strike</option><option value="${esc(d.customer_id)}">Customer</option><option value="${esc(d.helper_id)}">Helper</option></select></label>

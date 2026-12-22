@@ -189,7 +189,7 @@ AS $function$
 DECLARE
   g gigs%ROWTYPE;
   needs_police boolean;
-  radii int[] := ARRAY[2000, 3000, 5000];
+  radii int[] := ARRAY[2000, 3000, 5000, 10000, 25000, 50000];
   r int;
   n int := 0;
 BEGIN
@@ -211,7 +211,7 @@ BEGIN
          AND (g.category = 'open' OR g.category = ANY (h.categories))
          AND h.user_id <> g.customer_id
          AND (g.requested_helper_id IS NULL OR h.user_id = g.requested_helper_id)
-         AND ST_DWithin(h.home, g.location, LEAST(r, h.radius_m))
+         AND ST_DWithin(h.home, g.location, r)
          AND NOT EXISTS (SELECT 1 FROM gig_offers o WHERE o.gig_id = p_gig AND o.helper_id = h.user_id)
        ORDER BY (ST_Distance(h.home, g.location)::int / 250), h.rating DESC, h.last_offered_at ASC NULLS FIRST
        LIMIT p_wave_size
@@ -231,11 +231,11 @@ BEGIN
   END LOOP;
 
   IF EXISTS (SELECT 1 FROM gig_offers o WHERE o.gig_id = p_gig AND o.status = 'pending') THEN
-    UPDATE gigs SET next_wave_at = now() + make_interval(secs => p_offer_secs), search_radius_m = 5000 WHERE id = p_gig;
+    UPDATE gigs SET next_wave_at = now() + make_interval(secs => p_offer_secs), search_radius_m = 50000 WHERE id = p_gig;
   ELSIF g.created_at < now() - interval '30 minutes' THEN
     UPDATE gigs SET status = 'expired', next_wave_at = NULL, updated_at = now() WHERE id = p_gig;
     RETURN QUERY SELECT NULL::text, NULL::int, g.wave, 'expired'::gig_status;
   ELSE
-    UPDATE gigs SET next_wave_at = now() + interval '2 minutes', search_radius_m = 5000 WHERE id = p_gig;
+    UPDATE gigs SET next_wave_at = now() + interval '2 minutes', search_radius_m = 50000 WHERE id = p_gig;
   END IF;
 END $function$;

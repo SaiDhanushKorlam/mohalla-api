@@ -1,6 +1,6 @@
 // All money is in paise (₹1 = 100 paise) so nothing is ever rounded twice.
 
-export const COMMISSION_RATE = 0.03; // hard cap: arcquests never takes more than 3% from a helper
+export const COMMISSION_RATE = 0.01; // arcquests takes 1% from a helper, never more
 
 // Flat booking fee paid by the customer, by gig value.
 const FEE_TIERS = [

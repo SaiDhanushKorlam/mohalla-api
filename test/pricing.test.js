@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { quote, bookingFee, COMMISSION_RATE, showUpFee, settlement, cancellationPolicy } from '../src/pricing.js';
 
-test('commission never exceeds 3%', () => {
-  assert.equal(COMMISSION_RATE, 0.03);
+test('commission is 1%', () => {
+  assert.equal(COMMISSION_RATE, 0.01);
   for (const b of [9000, 15000, 50000, 90000, 320000, 1234567]) {
     const q = quote(b);
-    assert.ok(q.commissionPaise <= b * 0.03, `commission on ${b}`);
+    assert.ok(q.commissionPaise <= b * 0.01, `commission on ${b}`);
     assert.equal(q.helperGetsPaise + q.commissionPaise, b);
   }
 });
@@ -23,7 +23,7 @@ test('booking fee tiers', () => {
 
 test('₹500 errand matches the business model doc', () => {
   assert.deepEqual(quote(50000), {
-    budgetPaise: 50000, bookingFeePaise: 2900, commissionPaise: 1500, customerPaysPaise: 52900, helperGetsPaise: 48500,
+    budgetPaise: 50000, bookingFeePaise: 2900, commissionPaise: 500, customerPaysPaise: 52900, helperGetsPaise: 49500,
   });
 });
 
@@ -52,7 +52,7 @@ test('every outcome adds up to what the customer paid', () => {
 
 test('the refund table for a ₹500 gig', () => {
   const t = o => { const s = settlement(o, G); return [s.customerRefundPaise, s.helperPayoutPaise, s.customerCreditPaise]; };
-  assert.deepEqual(t('completed'), [0, 48500, 0]);
+  assert.deepEqual(t('completed'), [0, 49500, 0]);
   assert.deepEqual(t('cancelled_before_match'), [52900, 0, 0]);   // everything back
   assert.deepEqual(t('cancelled_before_trip'), [50000, 0, 0]);    // booking fee kept
   assert.deepEqual(t('cancelled_after_trip'), [30000, 20000, 0]); // helper gets 40%
@@ -63,9 +63,9 @@ test('the refund table for a ₹500 gig', () => {
 
 test('dispute splits', () => {
   const d = p => settlement('dispute_resolved', G, { refundPercent: p });
-  assert.equal(d(0).helperPayoutPaise, 48500);
+  assert.equal(d(0).helperPayoutPaise, 49500);
   assert.equal(d(50).customerRefundPaise, 25000);
-  assert.equal(d(50).helperPayoutPaise, 24250);
+  assert.equal(d(50).helperPayoutPaise, 24750);
   assert.equal(d(100).customerRefundPaise, 52900);
   assert.throws(() => d(30));
 });

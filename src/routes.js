@@ -398,7 +398,7 @@ router.get('/offers', requireUser, async (req, res) => {
 router.post('/offers/:gigId/accept', requireUser, requireActive, async (req, res) => {
   const g = await loadGig(req.params.gigId);
   const { rows } = await q('SELECT accept_offer($1, $2) AS ok', [g.id, req.userId]);
-  if (!rows[0].ok) fail(409, 'offer_gone', { message: 'Someone nearby took this one first, or the offer ran out.' });
+  if (!rows[0].ok) fail(409, 'offer_gone', { message: 'Someone else took this one first, or the offer ran out.' });
   await tx(async c => {
     await c.query('UPDATE gigs SET start_code = $2, end_code = $3, matched_at = now() WHERE id = $1', [g.id, code4(), code4()]);
     await c.query('UPDATE helpers SET available = false WHERE user_id = $1', [req.userId]); // one job at a time
