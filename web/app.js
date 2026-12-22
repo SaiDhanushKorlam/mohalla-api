@@ -20,6 +20,16 @@ const ICON = {
   book: '<path d="M3 5c3-1.2 6-1.2 9 1c3-2.2 6-2.2 9-1v14c-3-1.2-6-1.2-9 1c-3-2.2-6-2.2-9-1zM12 6v14"/>',
   car: '<path d="M3 16l2.2-6.2A2 2 0 0 1 7.1 8.5h9.8a2 2 0 0 1 1.9 1.3L21 16v3H3zM3 16h18"/><circle cx="7.5" cy="19" r="1.7"/><circle cx="16.5" cy="19" r="1.7"/>',
 };
+const BLURB = {
+  queue: 'Someone stands in a queue or runs an errand for you: passport office, bank, pharmacy, ration shop.',
+  hosp: 'A verified person stays with your family member at the hospital through a shift.',
+  form: 'Help filling government, bank or college forms in person, in your language.',
+  paw: 'Pet sitting or a house check while you are away.',
+  book: 'A nearby tutor for one topic or one evening.',
+  tiffin: 'Home-cooked meals from a neighbour\'s kitchen.',
+  car: 'Your car cleaned at its parking spot every morning.',
+  event: 'Extra hands for a wedding, puja or family function.',
+};
 const COLOR = { queue: '#a16207', hosp: '#0f766e', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.form}</svg>`;
 
@@ -215,7 +225,7 @@ const EVENT_TEXT = {
 const REASON = { incomplete: 'Job not finished', bad_work: 'Job done badly', no_show: 'No-show', overcharge: 'Asked for extra money', safety: 'Safety concern', other: 'Something else' };
 const head = (cat, title, sub, amt) =>
   `<div class="gh" style="--c:${COLOR[cat] || '#2747d0'}"><i>${ic(cat)}</i><div><b>${esc(title)}</b><span>${esc(sub)}</span></div>${amt != null ? `<span class="amt">${rs(amt)}</span>` : ''}</div>`;
-const gigRow = (g, role = g.role) => `<a class="gig" href="#gig-${g.id}">${head(g.category, g.description, `${g.when} · ${STATUS_TEXT[role][g.status] || g.status}${g.status === 'posted' && !g.paid ? ' (not paid)' : ''}`, role === 'helper' ? g.price.helperGetsPaise : g.price.budgetPaise)}</a>`;
+const gigRow = (g, role = g.role) => `<a class="gig lrow" href="#gig-${g.id}"><span class="thumb">${ic(g.category)}</span><span class="lbody"><span class="meta">${esc(g.when)} · ${esc(STATUS_TEXT[role][g.status] || g.status)}${g.status === 'posted' && !g.paid ? ' (not paid)' : ''}</span><span class="ltitle">${esc(g.description)}</span></span><span class="amt">${rs(role === 'helper' ? g.price.helperGetsPaise : g.price.budgetPaise)}</span></a>`;
 
 async function timelineHtml(g) {
   const ev = await api('GET', `/gigs/${g.id}/timeline`);
@@ -279,21 +289,20 @@ async function viewHome() {
   const gigs = (await api('GET', '/gigs/mine')).filter(g => g.role === 'customer');
   const live = gigs.filter(g => !CLOSED.includes(g.status));
   const past = gigs.filter(g => CLOSED.includes(g.status));
-  app.innerHTML = `<div class="grid2">
-    <section class="stack">
-      <h1>What needs doing today?</h1>
-      ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
-      ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
-      <div class="boards">${CATS.map(c => `
-        <a class="bd" href="#post-${c.id}" style="--c:${COLOR[c.id]}">
-          <span class="pl">${ic(c.id)}<span class="sign">${esc(c.name_en)}</span><span class="hi" lang="hi">${esc(c.name_hi)}</span><span class="pr">from ${rs(c.floor_paise)}/${esc(c.unit)}</span></span>
-        </a>`).join('')}</div>
-    </section>
-    <aside class="panel shadow">
-      <h2>Your gigs</h2>
-      ${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing running. Pick a job type to post a gig.</p>'}
-      ${past.length ? `<details><summary>Past gigs (${past.length})</summary><div class="stack">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
-    </aside></div>`;
+  app.innerHTML = `<div class="page">
+    <div class="pagehead"><h1>What needs doing today?</h1><p class="sub">${CATS.length} kinds of help near you. You pay now; the helper is paid when the job is done.</p></div>
+    ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
+    ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
+    <div class="list">${CATS.map(c => `
+      <a class="bd lrow" href="#post-${c.id}">
+        <span class="thumb">${ic(c.id)}</span>
+        <span class="lbody"><span class="meta">From ${rs(c.floor_paise)}/${esc(c.unit)}</span><span class="ltitle">${esc(c.name_en)}</span>${BLURB[c.id] ? `<span class="desc">${esc(BLURB[c.id])}</span>` : ''}</span>
+        <span class="btn ghost small">Post</span>
+      </a>`).join('')}</div>
+    <div class="pagehead second"><h2>Your gigs</h2><p class="sub">${live.length ? `${live.length} running` : 'Nothing running'}</p></div>
+    <div class="list">${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Pick a job type above to post your first gig.</p>'}</div>
+    ${past.length ? `<details><summary>Past gigs (${past.length})</summary><div class="list">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
+  </div>`;
   every(async () => {
     const fresh = (await api('GET', '/gigs/mine').catch(() => null))?.filter(g => g.role === 'customer');
     if (fresh && JSON.stringify(fresh.map(g => g.status)) !== JSON.stringify(gigs.map(g => g.status))) route();
@@ -822,6 +831,7 @@ async function signOut() {
 
 function paintNav() {
   $('#nav').hidden = false;
+  $('#me-link').hidden = false;
   $('#nav-admin').hidden = !ME.isAdmin;
   $('#me-initial').textContent = (ME.name || '?')[0].toUpperCase();
 }
@@ -853,8 +863,8 @@ async function draw() {
   const [name, ...rest] = h.split('-');
   const view = VIEWS[name] ? name : 'home';
   document.body.classList.toggle('earn', view === 'earn');
-  $$('#nav [data-nav]').forEach(a => a.toggleAttribute('aria-current', a.dataset.nav === view || (view === 'post' && a.dataset.nav === 'home')));
-  $$('#nav [aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
+  $$('[data-nav]').forEach(a => a.toggleAttribute('aria-current', a.dataset.nav === view || (view === 'post' && a.dataset.nav === 'home')));
+  $$('[data-nav][aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   const my = ++routing;
   try { await VIEWS[view](rest.join('-')); }
   catch (e) {
