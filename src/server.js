@@ -8,6 +8,7 @@ import { q } from './db.js';
 import { router, markPaid, DEV_AUTH, clerkFrontendApi } from './routes.js';
 import { startMatcher } from './matching.js';
 import { verifyWebhook } from './payments.js';
+import { migrate } from './migrate.js';
 
 if (DEV_AUTH && (process.env.NODE_ENV === 'production' || process.env.RENDER)) {
   throw new Error('DEV_AUTH=1 lets anyone sign in as anyone. It is refused in production; remove it.');
@@ -63,13 +64,15 @@ app.post('/webhooks/razorpay', express.raw({ type: 'application/json', limit: '1
 // The web app, served from the same address as the API so no cross-site setup is needed.
 const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 app.use('/app', express.static(webDir, { maxAge: '5m', index: 'index.html' }));
-app.get('/', (_req, res) => res.redirect('/app/'));
+// The landing page lives at the root; the app at /app.
+app.get('/', (_req, res) => res.sendFile(path.join(webDir, 'landing.html')));
 
 app.use(express.json({ limit: '100kb' }));
 if (!DEV_AUTH) app.use(clerkMiddleware());
 app.use(router);
 
 const port = Number(process.env.PORT || 3000);
+await migrate().catch(e => console.error('Startup migration failed:', e.message));
 app.listen(port, () => {
   console.log(`Mohalla API listening on ${port}${DEV_AUTH ? ' (DEV_AUTH: sign in by name, local only)' : ''}`);
   if (process.env.MATCHER !== 'off') startMatcher();

@@ -121,7 +121,7 @@ BEGIN
        WHERE h.available AND h.id_verified
          AND (u.suspended_until IS NULL OR u.suspended_until < now())
          AND (NOT needs_police OR h.police_verified)
-         AND g.category = ANY (h.categories)
+         AND (g.category = 'open' OR g.category = ANY (h.categories))
          AND h.user_id <> g.customer_id
          AND (g.requested_helper_id IS NULL OR h.user_id = g.requested_helper_id)
          AND ST_DWithin(h.home, g.location, LEAST(r, h.radius_m))

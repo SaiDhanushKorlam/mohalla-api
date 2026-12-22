@@ -20,18 +20,19 @@ const ICON = {
   book: '<path d="M3 5c3-1.2 6-1.2 9 1c3-2.2 6-2.2 9-1v14c-3-1.2-6-1.2-9 1c-3-2.2-6-2.2-9-1zM12 6v14"/>',
   car: '<path d="M3 16l2.2-6.2A2 2 0 0 1 7.1 8.5h9.8a2 2 0 0 1 1.9 1.3L21 16v3H3zM3 16h18"/><circle cx="7.5" cy="19" r="1.7"/><circle cx="16.5" cy="19" r="1.7"/>',
 };
-const BLURB = {
-  queue: 'Someone stands in a queue or runs an errand for you: passport office, bank, pharmacy, ration shop.',
-  hosp: 'A verified person stays with your family member at the hospital through a shift.',
-  form: 'Help filling government, bank or college forms in person, in your language.',
-  paw: 'Pet sitting or a house check while you are away.',
-  book: 'A nearby tutor for one topic or one evening.',
-  tiffin: 'Home-cooked meals from a neighbour\'s kitchen.',
-  car: 'Your car cleaned at its parking spot every morning.',
-  event: 'Extra hands for a wedding, puja or family function.',
-};
-const COLOR = { queue: '#a16207', hosp: '#0f766e', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
-const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] || ICON.form}</svg>`;
+// Ideas shown on the home screen and landing page. Tapping one fills in the post form.
+const IDEAS = [
+  { img: 'housewarming', title: 'Serve food at our gruhapravesh', detail: 'Four people to help serve lunch for about 60 guests on Sunday, 11 am to 3 pm.', budget: 240000, price: '₹2,400 for four' },
+  { img: 'queue', title: 'Hold our spot in the fest pass queue', detail: 'Stand in line at the gate from 7 am and call us when you are near the counter.', budget: 30000, price: '₹300' },
+  { img: 'moving', title: 'Shift my hostel room to a PG', detail: 'Carry 8 boxes and a cycle down three floors and load them into an auto.', budget: 50000, price: '₹500' },
+  { img: 'hospital', title: 'Stay the night with my roommate in hospital', detail: 'Sit with her in the ward and call me if the nurse needs anything. 9 pm to 7 am.', budget: 90000, price: '₹900' },
+  { img: 'courier', title: 'Collect my parcel before the office shuts', detail: 'Pick up a parcel from the courier office by 6 pm and drop it at my hostel gate.', budget: 15000, price: '₹150' },
+  { img: 'photos', title: "Take photos at my sister's birthday", detail: 'Two hours of photos and short videos at a small party at home.', budget: 70000, price: '₹700' },
+];
+let DRAFT = null; // { text, budget } carried from the home screen to the post form
+const COLOR = { open: '#5f6a5c',  queue: '#a16207', hosp: '#0f766e', form: '#3b5bdb', event: '#c2410c', tiffin: '#4d7c0f', paw: '#a23b72', book: '#5b4bc4', car: '#475569' };
+const ICON_OPEN = '<path d="M12 4v16M4 12h16"/>';
+const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(k === 'open' ? ICON_OPEN : ICON[k]) || ICON_OPEN}</svg>`;
 
 let CFG = null, ME = null, CATS = [];
 let timers = [], maps = [], watchId = null;
@@ -264,7 +265,7 @@ async function pay(payment, gig) {
   await new Promise(done => {
     const rz = new window.Razorpay({
       key: payment.keyId, amount: payment.amountPaise, currency: 'INR', order_id: payment.orderId,
-      name: 'Mohalla', description: gig.categoryName || 'Gig',
+      name: 'Mohalla', description: (gig.description || 'Gig').slice(0, 60),
       prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#0f766e' },
       handler: async r => {
         try {
@@ -290,19 +291,31 @@ async function viewHome() {
   const live = gigs.filter(g => !CLOSED.includes(g.status));
   const past = gigs.filter(g => CLOSED.includes(g.status));
   app.innerHTML = `<div class="page">
-    <div class="pagehead"><h1>What needs doing today?</h1><p class="sub">${CATS.length} kinds of help near you. You pay now; the helper is paid when the job is done.</p></div>
+    <div class="pagehead"><h1>What do you need done?</h1><p class="sub">Say it in your own words. Someone verified nearby takes it, and is paid only when it's done.</p></div>
     ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
     ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
-    <div class="list">${CATS.map(c => `
-      <a class="bd lrow" href="#post-${c.id}">
-        <span class="thumb">${ic(c.id)}</span>
-        <span class="lbody"><span class="meta">From ${rs(c.floor_paise)}/${esc(c.unit)}</span><span class="ltitle">${esc(c.name_en)}</span>${BLURB[c.id] ? `<span class="desc">${esc(BLURB[c.id])}</span>` : ''}</span>
-        <span class="btn ghost small">Post</span>
+    <form class="compose" id="cf">
+      <textarea id="c-what" maxlength="1000" rows="3" placeholder="e.g. Need two people to help serve food at our housewarming on Sunday"></textarea>
+      <div class="between"><span class="note">You'll set the time, place and budget next.</span><button class="btn">Continue</button></div>
+    </form>
+    <div class="pagehead second"><h2>Ideas</h2><p class="sub">Things you could ask for. Tap one to start with it.</p></div>
+    <div class="list">${IDEAS.map((x, i) => `
+      <a class="lrow idea" href="#post" data-idea="${i}">
+        <img class="thumb" src="img/ideas/${x.img}.svg" alt="" loading="lazy">
+        <span class="lbody"><span class="meta">About ${esc(x.price)}</span><span class="ltitle">${esc(x.title)}</span><span class="desc">${esc(x.detail)}</span></span>
+        <span class="btn ghost small">Use this</span>
       </a>`).join('')}</div>
     <div class="pagehead second"><h2>Your gigs</h2><p class="sub">${live.length ? `${live.length} running` : 'Nothing running'}</p></div>
-    <div class="list">${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Pick a job type above to post your first gig.</p>'}</div>
+    <div class="list">${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing yet. Describe what you need above to post your first gig.</p>'}</div>
     ${past.length ? `<details><summary>Past gigs (${past.length})</summary><div class="list">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
   </div>`;
+  $('#cf').onsubmit = e => {
+    e.preventDefault();
+    const t = $('#c-what').value.trim();
+    if (t.length < 5) { toast('Say what you need in a few words.'); $('#c-what').focus(); return; }
+    DRAFT = { text: t }; location.hash = '#post';
+  };
+  $$('[data-idea]').forEach(a => a.onclick = () => { const x = IDEAS[+a.dataset.idea]; DRAFT = { text: `${x.title}. ${x.detail}`, budget: x.budget }; });
   every(async () => {
     const fresh = (await api('GET', '/gigs/mine').catch(() => null))?.filter(g => g.role === 'customer');
     if (fresh && JSON.stringify(fresh.map(g => g.status)) !== JSON.stringify(gigs.map(g => g.status))) route();
@@ -310,16 +323,15 @@ async function viewHome() {
 }
 
 // ---------- post a gig ----------
-async function viewPost(catId) {
-  const c = CATS.find(x => x.id === catId);
-  if (!c) { location.hash = '#home'; return; }
-  const floor = c.floor_paise;
-  const start = Math.max(floor, Math.round(floor * 2 / 1000) * 1000);
+async function viewPost() {
+  const floor = CATS.find(x => x.id === 'open')?.floor_paise || 10000;
+  const draft = DRAFT || {}; DRAFT = null;
+  const start = Math.max(floor, Math.min(draft.budget || 50000, 500000));
   app.innerHTML = `<form id="pf" class="grid2" novalidate>
     <section class="stack">
-      <a href="#home" class="muted">← All jobs</a>
-      ${head(c.id, c.name_en, `From ${rs(floor)} per ${c.unit}`)}
-      <label class="f">What exactly?<textarea id="p-what" required minlength="5" maxlength="1000" placeholder="e.g. Stand in the passport office queue and call me when I'm 5th"></textarea></label>
+      <a href="#home" class="muted">← Back</a>
+      <h1>Post a gig</h1>
+      <label class="f">What do you need done?<textarea id="p-what" required minlength="5" maxlength="1000" placeholder="e.g. Stand in the passport office queue and call me when I'm 5th">${esc(draft.text || '')}</textarea></label>
       <label class="f">When?<select id="p-when"><option>Right now</option><option>Later today</option><option value="pick">Pick a date and time</option></select></label>
       <label class="f" id="p-at-wrap" hidden>Date and time<input type="datetime-local" id="p-at"></label>
       <div class="f"><b>Where? Drag the pin or tap the map</b><div id="p-map" class="map"></div>
@@ -328,7 +340,7 @@ async function viewPost(catId) {
     </section>
     <aside class="panel shadow">
       <label class="f"><span class="between"><span>Your budget</span><b class="big" id="p-bout">${rs(start)}</b></span>
-        <input type="range" id="p-budget" min="${floor}" max="${Math.max(floor * 10, 500000)}" step="1000" value="${start}"></label>
+        <input type="range" id="p-budget" min="${floor}" max="500000" step="1000" value="${start}"></label>
       <p class="note" id="p-keep"></p>
       <div class="pol"><b>If plans change</b><div id="p-pol"></div><p class="note" id="p-polnote"></p></div>
       ${ME.credit_paise ? `<p class="safe">Your ${rs(ME.credit_paise)} credit is used on this gig.</p>` : ''}
@@ -379,7 +391,7 @@ async function viewPost(catId) {
     const btn = $('#p-pay'); btn.disabled = true;
     try {
       const r = await api('POST', '/gigs', {
-        category: c.id, description: what, when, scheduledAt, landmark: $('#p-landmark').value.trim() || undefined,
+        category: 'open', description: what, when, scheduledAt, landmark: $('#p-landmark').value.trim() || undefined,
         lat: pin.lat, lng: pin.lng, budgetPaise: +$('#p-budget').value, acceptPolicy: true,
       });
       ME = await api('GET', '/me');
@@ -525,7 +537,7 @@ async function helperGig(g) {
     lines.push(`<div class="stack"><b>Start the job</b>
       <div class="code-in"><input id="h-start" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Start code" placeholder="0000"><button class="btn" data-act="start">Start with code</button>
       ${g.startMode === 'photo' ? pickPhoto('h-sphoto', 'Or photo at the spot') : ''}</div>
-      <p class="note">${g.startMode === 'photo' ? 'The customer is often not there for this job, so a photo at the spot also works.' : 'Ask the customer for the 4-digit start code in their app.'}</p></div>`);
+      <p class="note">${g.startMode === 'photo' ? 'If the customer is not at the spot, a photo taken there also works.' : 'Ask the customer for the 4-digit start code in their app.'}</p></div>`);
     lines.push(`<div class="pol"><b>Customer not here?</b>
       <span>Wait: ${waited ? 'done' : `<span data-until="${g.waitUntil}" data-refresh="1">${left(new Date(g.waitUntil) - Date.now())}</span> left`} · Calls since arriving: ${callsSinceArrival} of ${CFG.rules.minCallAttempts}</span>
       <div class="row">${callBtn}<button class="btn" data-act="noshow" ${waited && callsSinceArrival >= CFG.rules.minCallAttempts ? '' : 'disabled'}>Claim ${rs(Math.min(g.price.budgetPaise, Math.max(5000, Math.min(30000, Math.floor(g.price.budgetPaise * 0.4)))))} for coming</button></div></div>`);
@@ -641,7 +653,7 @@ async function viewEarn() {
     const offers = await api('GET', '/offers').catch(() => []);
     const key = offers.map(o => o.gigId).join();
     if (key === seen) return; seen = key;
-    el.innerHTML = offers.length ? offers.map(o => `<div class="gig">${head(CATS.find(c => c.name_en === o.category)?.id || 'form', o.description, `${o.when} · ${(o.distanceM / 1000).toFixed(1)} km away`, o.youGetPaise)}
+    el.innerHTML = offers.length ? offers.map(o => `<div class="gig">${head('open', o.description, `${o.when} · ${(o.distanceM / 1000).toFixed(1)} km away`, o.youGetPaise)}
         <div class="row"><button class="btn" data-accept="${o.gigId}">Take it, earn ${rs(o.youGetPaise)}</button><button class="btn ghost" data-decline="${o.gigId}">No thanks</button>
         <span class="note">Offer ends in <span data-until="${o.expiresAt}">${left(new Date(o.expiresAt) - Date.now())}</span></span></div></div>`).join('')
       : '<p class="empty">No offers right now. They pop up here when someone nearby posts a gig.</p>';
@@ -665,9 +677,7 @@ function helperSetup(editing = false) {
   app.innerHTML = `<form id="hf" class="grid2" novalidate>
     <section class="stack">
       <h1>${editing ? 'Your helper profile' : 'Earn by helping neighbours'}</h1>
-      <p>You keep 97% of every gig. Pick the jobs you'll do, roughly where you live, and how far you'll travel.</p>
-      <div class="f"><b>Jobs you'll do</b><div class="cats">${CATS.map(c => `<label><input type="checkbox" name="cat" value="${c.id}" ${h?.categories?.includes(c.id) ? 'checked' : ''}> ${esc(c.name_en)}${c.needs_police_check ? ' *' : ''}</label>`).join('')}</div>
-        <p class="note">* Needs a police check before you get these jobs.</p></div>
+      <p>You keep 97% of every gig. Tell us roughly where you live and how far you'll travel; you'll get requests from people nearby and choose which to take.</p>
       <div class="f"><b>Roughly where you live</b><div id="h-map" class="map"></div>
         <div class="row"><button type="button" class="btn ghost small" id="h-loc">Use my location</button><span class="note">Stored rounded to about 100 m. Customers never see it.</span></div></div>
     </section>
@@ -687,8 +697,6 @@ function helperSetup(editing = false) {
   $('#hf').onsubmit = async e => {
     e.preventDefault();
     const err = $('#h-err'); err.textContent = '';
-    const cats = $$('input[name=cat]:checked').map(x => x.value);
-    if (!cats.length) { err.textContent = 'Pick at least one job.'; return; }
     const phone = $('#h-phone')?.value.trim();
     if ($('#h-phone') && !/^\+?[0-9]{10,13}$/.test(phone)) { err.textContent = 'Enter a 10-digit phone number.'; return; }
     const idFile = $('#h-id').files[0];
@@ -697,7 +705,7 @@ function helperSetup(editing = false) {
     try {
       if (phone) await api('PATCH', '/me', { phone });
       const upi = $('#h-upi').value.trim();
-      await api('PUT', '/helper', { categories: cats, lat: pos.lat, lng: pos.lng, radiusM: +$('#h-radius').value, upiId: upi || undefined });
+      await api('PUT', '/helper', { categories: ['open'], lat: pos.lat, lng: pos.lng, radiusM: +$('#h-radius').value, upiId: upi || undefined });
       if (idFile) await upload('id_proof', idFile);
       toast(editing ? 'Saved.' : 'Thanks! We will verify your ID soon.');
       location.hash = '#earn'; route();
@@ -762,7 +770,6 @@ async function viewAdmin() {
       ${helpers.length ? helpers.map(h => {
         const needsPolice = h.categories.some(c => policeIds.includes(c));
         return `<div class="gig"><div class="between"><b>${esc(h.name || h.user_id)}</b><span class="note">${esc(h.phone || 'no phone')}</span></div>
-        <p class="note">${esc(h.categories.map(c => CATS.find(x => x.id === c)?.name_en || c).join(', '))}</p>
         ${h.id_proofs?.length ? `<div class="thumbs">${h.id_proofs.slice(0, 2).map(u => `<img data-photo="${u}" alt="ID document">`).join('')}</div>` : '<p class="err">No ID photo uploaded yet.</p>'}
         <div class="row">
           ${h.id_verified ? '<span class="chip ok">ID verified</span>' : `<button class="btn small" data-verify="${h.user_id}" data-field="idVerified">ID checked</button>`}

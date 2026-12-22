@@ -195,7 +195,7 @@ router.patch('/me', requireUser, async (req, res) => {
 router.put('/helper', requireUser, async (req, res) => {
   const cats = (await q('SELECT id FROM categories')).rows.map(r => r.id);
   const p = parse(z.object({
-    categories: z.array(z.enum(cats)).min(1).max(8),
+    categories: z.array(z.enum(cats)).min(1).max(9).default(['open']),
     lat, lng,
     radiusM: z.number().int().min(500).max(5000).default(2000),
     upiId: z.string().regex(/^[\w.\-]{2,256}@[a-zA-Z]{2,64}$/).optional(),
@@ -241,7 +241,7 @@ export { markPaid };
 
 router.post('/gigs', requireUser, requireActive, async (req, res) => {
   const p = parse(z.object({
-    category: z.string(),
+    category: z.string().default('open'),
     description: z.string().trim().min(5).max(1000),
     when: z.string().trim().min(2).max(60),
     scheduledAt: z.iso.datetime({ offset: true }).optional(),

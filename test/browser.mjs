@@ -61,7 +61,7 @@ async function person(name) {
   await p.type('#m-phone', '98450' + String(Math.floor(10000 + Math.random() * 89999)));
   await p.click('#mf button.btn');
   await p.waitForFunction(() => location.hash === '#home');
-  await p.waitForFunction(() => document.querySelector('#app').innerText.includes('What needs doing'), { timeout: 10000 }).catch(() => {});
+  await p.waitForFunction(() => document.querySelector('#app').innerText.includes('What do you need done'), { timeout: 10000 }).catch(() => {});
   return p;
 }
 const tap = (p, sel) => p.$eval(sel, el => { el.scrollIntoView({ block: 'center' }); el.click(); });
@@ -75,12 +75,10 @@ const clickText = async (p, sel, s) => {
 try {
   // ---------- helper signs up ----------
   const helper = await person('Ramesh');
-  check('helper signed in, sees signboards', (await text(helper)).includes('What needs doing today?'));
+  check('helper signed in, sees signboards', (await text(helper)).includes('What do you need done?'));
   await helper.goto(BASE + '#earn');
   await helper.waitForSelector('#hf');
   check('map loads in the helper setup', await helper.$('#h-map .leaflet-container, #h-map.leaflet-container') !== null);
-  await tap(helper, 'input[name=cat][value=queue]');
-  await tap(helper, 'input[name=cat][value=form]');
   await (await helper.$('#h-id')).uploadFile(`${FIX}/id.png`);
   await helper.type('#h-upi', 'ramesh@okaxis');
   await clickText(helper, '#hf button', 'Start earning');
@@ -103,8 +101,11 @@ try {
 
   // ---------- customer posts a gig ----------
   const cust = await person('Asha');
-  await tap(cust, 'a.bd[href="#post-form"]');
+  await cust.type('#c-what', 'Help my mother fill her pension life certificate');
+  await tap(cust, '#cf button');
   await cust.waitForSelector('#p-what');
+  check('home text carries into the form', await cust.$eval('#p-what', t => t.value.startsWith('Help my mother')));
+  await cust.$eval('#p-what', t => { t.value = ''; });
   check('policy table shows before paying', await waitText(cust, 'Before a helper accepts'));
   check('map pin is in the service area', await waitText(cust, 'We serve this spot'));
   await cust.type('#p-what', 'Help my mother fill her pension life certificate');
@@ -113,7 +114,7 @@ try {
   check('cannot post without ticking the policy', await waitText(cust, 'tick the refund policy', 3000));
   await tap(cust, '#p-agree');
   const payLabel = await cust.$eval('#p-pay', b => b.textContent);
-  check('pay button shows the total', /Pay ₹4\d\d and post/.test(payLabel), payLabel);
+  check('pay button shows the total', /Pay ₹529 and post/.test(payLabel), payLabel);
   await tap(cust, '#p-pay');
   await cust.waitForFunction(() => location.hash.startsWith('#gig-'), { timeout: 10000 });
   check('gig page: paid, finding a helper', await waitText(cust, 'Paid. Showing it to verified helpers'));
@@ -160,8 +161,12 @@ try {
   check('timeline shows check-in refused and codes', tl.includes('Check-in refused') && tl.includes('Started with the start code') && tl.includes('Finished with the end code'), tl);
 
   // ---------- second gig: photo proof, dispute, admin decides ----------
-  await cust.goto(BASE + '#post-queue');
+  await cust.goto(BASE + '#home');
+  await cust.waitForSelector('[data-idea]');
+  await tap(cust, '[data-idea="1"]');
   await cust.waitForSelector('#p-what');
+  check('an idea fills in the form', await cust.$eval('#p-what', t => t.value.includes('fest pass queue')));
+  await cust.$eval('#p-what', t => { t.value = ''; });
   await cust.type('#p-what', 'Stand in the RTO queue for licence renewal');
   await tap(cust, '#p-agree');
   await sleep(400);

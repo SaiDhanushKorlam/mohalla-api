@@ -16,7 +16,8 @@ INSERT INTO categories VALUES
   ('book','Micro tutor','पास की ट्यूशन',25000,'hr',true,false),
   ('tiffin','Home tiffin','घर का खाना',9000,'meal',false,false),
   ('car','Daily car clean','रोज़ गाड़ी सफ़ाई',49900,'month',false,false),
-  ('event','Event staff','शादी-समारोह',80000,'day',false,false);
+  ('event','Event staff','शादी-समारोह',80000,'day',false,false),
+  ('open','Anything','Anything',10000,'job',false,true);
 
 CREATE TABLE zones (id serial PRIMARY KEY, name text NOT NULL, area geography(Polygon,4326) NOT NULL, active boolean NOT NULL DEFAULT true);
 CREATE INDEX zones_area_idx ON zones USING gist (area);
@@ -101,7 +102,7 @@ BEGIN
 END $function$;
 
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS start_mode text NOT NULL DEFAULT 'code' CHECK (start_mode IN ('code','photo'));
-UPDATE categories SET start_mode = 'photo' WHERE id IN ('queue','paw','tiffin','car');
+UPDATE categories SET start_mode = 'photo' WHERE id IN ('queue','paw','tiffin','car','open');
 
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS credit_paise int NOT NULL DEFAULT 0,
@@ -207,7 +208,7 @@ BEGIN
        WHERE h.available AND h.id_verified
          AND (u.suspended_until IS NULL OR u.suspended_until < now())
          AND (NOT needs_police OR h.police_verified)
-         AND g.category = ANY (h.categories)
+         AND (g.category = 'open' OR g.category = ANY (h.categories))
          AND h.user_id <> g.customer_id
          AND (g.requested_helper_id IS NULL OR h.user_id = g.requested_helper_id)
          AND ST_DWithin(h.home, g.location, LEAST(r, h.radius_m))

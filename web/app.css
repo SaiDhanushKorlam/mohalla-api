@@ -99,6 +99,12 @@ input[type=range]{width:100%;accent-color:var(--ink)}
 .cats label{display:flex;gap:6px;align-items:center;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);min-height:38px;font-size:14px}
 .cats input{accent-color:var(--ink);width:16px;height:16px}
 
+/* post box on home */
+.compose{display:grid;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px}
+.compose textarea{border:0;resize:vertical;min-height:72px;font-size:17px;font-family:var(--serif);background:transparent;padding:2px;outline:none}
+.compose:focus-within{border-color:#a8a69f;box-shadow:0 0 0 3px #efeeea}
+img.thumb{object-fit:cover;display:block}
+
 /* gig page header */
 .gh{display:flex;gap:14px;align-items:center}
 .gh>div{flex:1}

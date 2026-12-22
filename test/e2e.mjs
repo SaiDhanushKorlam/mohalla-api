@@ -253,6 +253,17 @@ r = await post('ravi');
 check('admin can lift a suspension', r.status === 201, r.json);
 await call('ravi', 'POST', `/gigs/${r.json.gig.id}/cancel`);
 
+// ---------- open requests: no job type ----------
+await call('priya', 'PUT', '/helper', { lat: 12.9790, lng: 77.6408, radiusM: 3000 });
+await call('priya', 'PATCH', '/helper/availability', { available: true });
+await call('boss', 'POST', '/admin/helpers/priya/verify', { idVerified: true });
+r = await call('asha', 'POST', '/gigs', { description: 'Need 4 people to serve food at our housewarming', when: 'Sunday noon', ...PIN, budgetPaise: 80000, acceptPolicy: true });
+check('post without a job type', r.status === 201 && r.json.gig.category === 'open', r.json);
+id = r.json.gig.id;
+const priyaOffer = await waitFor(async () => (await call('priya', 'GET', '/offers')).json.find?.(o => o.gigId === id));
+check('a helper who picked no job types still gets open requests', !!priyaOffer, priyaOffer);
+await call('asha', 'POST', `/gigs/${id}/cancel`);
+
 // ---------- 10. nobody takes it in 30 minutes ----------
 await sql(`UPDATE helpers SET available = false`);
 r = await post('asha');
