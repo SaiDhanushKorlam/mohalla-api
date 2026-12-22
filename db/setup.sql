@@ -239,3 +239,8 @@ BEGIN
     UPDATE gigs SET next_wave_at = now() + interval '2 minutes', search_radius_m = 50000 WHERE id = p_gig;
   END IF;
 END $function$;
+
+-- Selfie verification (also applied at server start by src/migrate.js).
+ALTER TABLE helpers ADD COLUMN IF NOT EXISTS face_embedding real[],
+  ADD COLUMN IF NOT EXISTS verified_at timestamptz, ADD COLUMN IF NOT EXISTS verified_by text,
+  ADD COLUMN IF NOT EXISTS selfie_upload_id uuid REFERENCES uploads(id);

@@ -9,6 +9,11 @@ export async function migrate() {
            VALUES ('open', 'Anything', 'Anything', 10000, 'job', false, true, 'photo') ON CONFLICT (id) DO NOTHING`);
   // The customer is often not at the spot (a queue, a parcel), so the helper may start with the code or a photo there.
   await q(`UPDATE categories SET start_mode = 'photo' WHERE id = 'open' AND start_mode <> 'photo'`);
+  // Helpers verify themselves with a live selfie; we keep the face signature (to stop one person
+  // making several helper accounts) and the selfie (shown to their customers), never an ID card.
+  await q(`ALTER TABLE helpers ADD COLUMN IF NOT EXISTS face_embedding real[],
+           ADD COLUMN IF NOT EXISTS verified_at timestamptz, ADD COLUMN IF NOT EXISTS verified_by text,
+           ADD COLUMN IF NOT EXISTS selfie_upload_id uuid REFERENCES uploads(id)`);
   const { rows } = await q(`SELECT pg_get_functiondef('public.run_wave(uuid,integer,integer)'::regprocedure) AS def`);
   const def = rows[0]?.def || '';
   const from = 'AND g.category = ANY (h.categories)';

@@ -56,6 +56,18 @@ export async function readUrl(uploadId) {
   return `/uploads/${uploadId}/content`;
 }
 
+// A file the server itself creates (a verified selfie), stored with whichever driver is on.
+export async function saveServerFile(ownerId, kind, contentType, buf) {
+  const key = `${kind}/${ownerId}/${crypto.randomUUID()}.${EXT[contentType]}`;
+  const row = await one('INSERT INTO uploads (owner_id, kind, object_key) VALUES ($1, $2, $3) RETURNING id', [ownerId, kind, key]);
+  if (DRIVER === 'b2') {
+    await client().send(new PutObjectCommand({ Bucket: process.env.B2_BUCKET, Key: key, ContentType: contentType, Body: buf }));
+  } else {
+    await putNeonContent(row.id, ownerId, contentType, buf);
+  }
+  return row.id;
+}
+
 export async function getNeonContent(uploadId) {
   return one('SELECT content_type, bytes FROM blobs WHERE upload_id = $1', [uploadId]);
 }

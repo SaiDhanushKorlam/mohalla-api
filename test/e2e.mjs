@@ -264,6 +264,29 @@ const priyaOffer = await waitFor(async () => (await call('priya', 'GET', '/offer
 check('a helper who picked no job types still gets open requests', !!priyaOffer, priyaOffer);
 await call('asha', 'POST', `/gigs/${id}/cancel`);
 
+// ---------- selfie check: real frames through the face model ----------
+{
+  const fs = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const sample = req.resolve('@vladmandic/human').replace(/dist[\\/][^\\/]+$/, '') + 'assets/screenshot-faceid.jpg';
+  const frame = 'data:image/jpeg;base64,' + fs.readFileSync(sample).toString('base64');
+  await call('vikram', 'PUT', '/helper', { lat: 12.98, lng: 77.64 });
+  r = await call('vikram', 'POST', '/helper/verify/start');
+  check('selfie check hands out 4 moves, straight first', r.json.steps?.length === 4 && r.json.steps[0].step === 'center', r.json);
+  const id = r.json.challengeId;
+  r = await call('vikram', 'POST', '/helper/verify/finish', { challengeId: id, frames: [frame, frame, frame, frame] });
+  // The same still photo four times: the face is real and centred, but it never turns or opens its mouth.
+  check('a still photo cannot do the moves', r.status === 422 && ['no_turn', 'mouth_closed'].includes(r.json.error), r.json);
+  r = await call('vikram', 'POST', '/helper/verify/finish', { challengeId: id, frames: [frame, frame, frame, frame] });
+  check('a challenge cannot be reused', r.status === 400 && r.json.error === 'challenge_expired', r.json);
+  r = await call('vikram', 'POST', '/helper/verify/start');
+  r = await call('vikram', 'POST', '/helper/verify/finish', { challengeId: r.json.challengeId, frames: ['x'.repeat(200), frame, frame, frame] });
+  check('a frame that is not a camera JPEG is refused', r.status === 400 && r.json.error === 'bad_frame', r.json);
+  r = await call('vikram', 'GET', '/me');
+  check('helper stays unverified', r.json.helper?.id_verified === false, r.json.helper);
+}
+
 // ---------- 10. nobody takes it in 30 minutes ----------
 await sql(`UPDATE helpers SET available = false`);
 r = await post('asha');

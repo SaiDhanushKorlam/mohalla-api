@@ -68,7 +68,9 @@ app.use('/app', express.static(webDir, { maxAge: '5m', index: 'index.html' }));
 app.get('/', (_req, res) => res.sendFile(path.join(webDir, 'landing.html')));
 app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(webDir, 'favicon.ico'), { maxAge: '7d' }));
 
-app.use(express.json({ limit: '100kb' }));
+// Small JSON bodies everywhere, except the selfie check, which sends a few camera frames.
+const smallJson = express.json({ limit: '100kb' }), selfieJson = express.json({ limit: '4mb' });
+app.use((req, res, next) => (req.path === '/helper/verify/finish' ? selfieJson : smallJson)(req, res, next));
 if (!DEV_AUTH) app.use(clerkMiddleware());
 app.use(router);
 

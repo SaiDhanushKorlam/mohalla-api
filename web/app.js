@@ -35,12 +35,13 @@ const ICON_OPEN = '<path d="M12 4v16M4 12h16"/>';
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(k === 'open' ? ICON_OPEN : ICON[k]) || ICON_OPEN}</svg>`;
 
 let CFG = null, ME = null, CATS = [];
-let timers = [], maps = [], watchId = null;
+let timers = [], maps = [], watchId = null, camStream = null;
 const every = (fn, ms) => timers.push(setInterval(fn, ms));
 function cleanup() {
   timers.forEach(clearInterval); timers = [];
   maps.forEach(m => m.remove()); maps = [];
   if (watchId !== null) { navigator.geolocation?.clearWatch(watchId); watchId = null; }
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
 }
 
 // ---------- talking to the back end ----------
@@ -430,7 +431,7 @@ async function customerGig(g) {
   if (g.codes) lines.push(`<div class="codes">
       <div class="${['in_progress', 'awaiting_confirmation', 'disputed'].includes(g.status) ? 'off' : ''}"><b>${g.codes.start}</b><span>Start code: tell the helper when they arrive</span></div>
       <div><b>${g.codes.end}</b><span>End code: tell them only when the job is done</span></div></div>`);
-  if (g.helper) lines.push(`<div class="who"><span class="av">${esc((g.helper.name || '?')[0])}</span><div><b>${esc(g.helper.name || 'Your helper')}</b><div class="note">★ ${g.helper.rating || 'new'} · ${g.helper.jobsDone} jobs${g.helper.phone ? ` · <a href="tel:${esc(g.helper.phone)}">${esc(g.helper.phone)}</a>` : ''}</div></div></div>`);
+  if (g.helper) lines.push(`<div class="who">${g.helper.photo ? `<img class="av" data-photo="${esc(g.helper.photo)}" alt="Photo of ${esc(g.helper.name || 'your helper')}">` : `<span class="av">${esc((g.helper.name || '?')[0])}</span>`}<div><b>${esc(g.helper.name || 'Your helper')}</b><div class="note">★ ${g.helper.rating || 'new'} · ${g.helper.jobsDone} jobs${g.helper.phone ? ` · <a href="tel:${esc(g.helper.phone)}">${esc(g.helper.phone)}</a>` : ''}</div></div></div>`);
   if (g.status === 'on_the_way') lines.push(`<p class="note" id="c-dist">Finding where they are…</p>`);
   if (g.status === 'arrived') lines.push(`<p class="safe">${esc(first)} checked in ${g.proof.arrivalDistanceM} m from your pin at ${time(g.proof.arrivedAt)}.</p>`);
   if (g.status === 'awaiting_confirmation') lines.push(`<p class="safe">${esc(first)} says it is done. Check the work. If you do nothing, they are paid in <span data-until="${g.confirmBy}" data-refresh="1">${left(new Date(g.confirmBy) - Date.now())}</span>.</p>${proofPhotos.length ? `<div class="thumbs">${proofPhotos.map(p => `<img data-photo="${p}" alt="Proof photo">`).join('')}</div>` : ''}`);
@@ -629,7 +630,7 @@ async function viewEarn() {
     <section class="stack">
       <h1>Gigs near you</h1>
       ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
-      ${!h.id_verified ? `<p class="done">arcquests is checking your ID. You'll start getting offers once it's done.</p>` : ''}
+      ${!h.id_verified ? `<div class="panel"><b>Verify it's you to start getting offers</b><p class="note">A 20-second check with your front camera. No ID card or paperwork.</p><a class="btn" href="#verify">Verify with a selfie</a></div>` : ''}
       ${h.id_verified && policeCats.length && !h.police_verified ? `<p class="note">${esc(policeCats.join(', '))} need a police check too. Until then you only get your other job types.</p>` : ''}
       <div class="panel">
         <div class="between"><b>${h.available ? 'You are online' : 'You are offline'}</b>
@@ -671,6 +672,80 @@ async function viewEarn() {
   };
 }
 
+// ---------- verify: live selfie, checked by the server ----------
+// The front camera only: there is no way to pick a photo from the gallery. The server gives a random
+// order of moves, the app takes one frame per move, and the server decides.
+async function viewVerify() {
+  document.body.classList.add('earn');
+  ME = await api('GET', '/me');
+  if (!ME.helper) { location.hash = '#earn'; return; }
+  if (ME.helper.id_verified) {
+    app.innerHTML = `<div class="page"><div class="pagehead"><h1>You're verified</h1><p class="sub">You'll get offers whenever you're online.</p></div><a class="btn" href="#earn">Go to Earn</a></div>`;
+    return;
+  }
+  app.innerHTML = `<div class="page verify">
+    <div class="pagehead"><h1>Verify it's you</h1><p class="sub">A 20-second check with your front camera. It makes sure you're a real person, here right now, and not a photo.</p></div>
+    <div class="cam" id="v-cam">
+      <video id="v-video" playsinline autoplay muted></video>
+      <div class="cam-oval" aria-hidden="true"></div>
+      <div class="cam-say" id="v-say">Your camera will open here</div>
+      <div class="cam-count" id="v-count" aria-live="assertive"></div>
+    </div>
+    <ol class="cam-steps" id="v-steps"></ol>
+    <label class="check"><input type="checkbox" id="v-agree"> I agree to arcquests using my face to verify me, and showing my photo to customers I work for.</label>
+    <p class="err" id="v-err"></p>
+    <div class="row"><button class="btn" id="v-go">Start</button><a class="btn ghost" href="#earn">Not now</a></div>
+    <p class="note">Hold the phone at eye level, in good light, with only you in the picture. We keep one photo of your face for your customers and a face signature so no one can make two helper accounts. You can ask us to delete them.</p>
+  </div>`;
+  const video = $('#v-video'), say = $('#v-say'), count = $('#v-count'), err = $('#v-err'), go = $('#v-go');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const grab = () => {
+    const w = Math.min(720, video.videoWidth), h = Math.round(video.videoHeight * w / video.videoWidth);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(video, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.85);
+  };
+  go.onclick = async () => {
+    err.textContent = '';
+    if (!$('#v-agree').checked) { err.textContent = 'Please tick the box to agree first.'; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { err.textContent = 'This browser cannot open the camera. Try Chrome or Safari on your phone.'; return; }
+    go.disabled = true;
+    try {
+      if (!camStream) {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } }, audio: false });
+        video.srcObject = camStream;
+        await new Promise(r => { if (video.readyState >= 2) r(); else video.onloadeddata = r; });
+      }
+      const ch = await api('POST', '/helper/verify/start');
+      if (ch.verified) { route(); return; }
+      $('#v-steps').innerHTML = ch.steps.map((s, i) => `<li data-i="${i}">${esc(s.text)}</li>`).join('');
+      const frames = [];
+      for (let i = 0; i < ch.steps.length; i++) {
+        $$('#v-steps li').forEach(li => li.classList.toggle('on', +li.dataset.i === i));
+        say.textContent = ch.steps[i].text;
+        for (const n of [3, 2, 1]) { count.textContent = n; await sleep(800); }
+        count.textContent = '';
+        frames.push(grab());
+        $(`#v-steps li[data-i="${i}"]`).classList.add('done');
+        await sleep(250);
+      }
+      say.textContent = 'Checking…';
+      const r = await api('POST', '/helper/verify/finish', { challengeId: ch.challengeId, frames }, { quiet: true });
+      if (r.verified) {
+        cleanup();
+        toast("You're verified. Go online to get offers.");
+        location.hash = '#earn';
+      }
+    } catch (e) {
+      say.textContent = 'Try again';
+      if (e?.name === 'NotAllowedError') err.textContent = 'Allow camera access for arcquests in your browser settings, then try again.';
+      else if (e?.name === 'NotFoundError') err.textContent = 'No front camera found on this device.';
+      else err.textContent = e?.details?.message || errText(e);
+      go.disabled = false; go.textContent = 'Try again';
+    }
+  };
+}
+
 function helperSetup(editing = false) {
   const h = ME.helper;
   const home = h?.lat ? { lat: h.lat, lng: h.lng } : { ...CFG.mapCenter };
@@ -683,8 +758,7 @@ function helperSetup(editing = false) {
     </section>
     <aside class="panel shadow">
       <label class="f">UPI ID for payouts<input id="h-upi" placeholder="name@okbank" autocomplete="off"></label>
-      <label class="f">Photo of your ID (Aadhaar, voter ID or licence)<input type="file" id="h-id" accept="image/*"></label>
-      <p class="note">Only arcquests staff see your ID, to verify you before your first job.</p>
+      <p class="note">Next, you'll verify it's you with a quick live selfie. No ID card needed.</p>
       ${!ME.phone ? `<label class="f">Your phone number<input id="h-phone" type="tel" inputmode="tel" placeholder="98xxxxxxxx" required></label>` : ''}
       <p class="err" id="h-err"></p>
       <button class="btn">${editing ? 'Save' : 'Start earning'}</button>
@@ -698,16 +772,13 @@ function helperSetup(editing = false) {
     const err = $('#h-err'); err.textContent = '';
     const phone = $('#h-phone')?.value.trim();
     if ($('#h-phone') && !/^\+?[0-9]{10,13}$/.test(phone)) { err.textContent = 'Enter a 10-digit phone number.'; return; }
-    const idFile = $('#h-id').files[0];
-    if (!editing && !idFile) { err.textContent = 'Add a photo of your ID so we can verify you.'; return; }
     const btn = e.submitter; if (btn) btn.disabled = true;
     try {
       if (phone) await api('PATCH', '/me', { phone });
       const upi = $('#h-upi').value.trim();
       await api('PUT', '/helper', { categories: ['open'], lat: pos.lat, lng: pos.lng, upiId: upi || undefined });
-      if (idFile) await upload('id_proof', idFile);
-      toast(editing ? 'Saved.' : 'Thanks! We will verify your ID soon.');
-      location.hash = '#earn'; route();
+      toast(editing ? 'Saved.' : 'Saved. Now a quick selfie check.');
+      location.hash = editing ? '#earn' : '#verify'; route();
     } catch (e2) { err.textContent = errText(e2); if (btn) btn.disabled = false; }
   };
 }
@@ -765,13 +836,14 @@ async function viewAdmin() {
         <div class="row"><button class="btn ghost small" data-tl="${d.gig_id}">Full timeline</button><button class="btn small" data-resolve="${d.id}">Decide</button></div>
       </div>`).join('') : '<p class="empty">No open disputes.</p>'}
     </section>
-    <section class="panel shadow"><h2>Helpers to verify (${helpers.length})</h2>
+    <section class="panel shadow"><h2>Helpers not verified yet (${helpers.length})</h2>
+      <p class="note">Helpers verify themselves with a live selfie. You only need to step in if something looks wrong.</p>
       ${helpers.length ? helpers.map(h => {
         const needsPolice = h.categories.some(c => policeIds.includes(c));
         return `<div class="gig"><div class="between"><b>${esc(h.name || h.user_id)}</b><span class="note">${esc(h.phone || 'no phone')}</span></div>
-        ${h.id_proofs?.length ? `<div class="thumbs">${h.id_proofs.slice(0, 2).map(u => `<img data-photo="${u}" alt="ID document">`).join('')}</div>` : '<p class="err">No ID photo uploaded yet.</p>'}
+        ${h.selfie_upload_id ? `<div class="thumbs"><img data-photo="${h.selfie_upload_id}" alt="Verified selfie"></div>` : '<p class="note">Has not done the selfie check yet.</p>'}
         <div class="row">
-          ${h.id_verified ? '<span class="chip ok">ID verified</span>' : `<button class="btn small" data-verify="${h.user_id}" data-field="idVerified">ID checked</button>`}
+          ${h.id_verified ? '<span class="chip ok">ID verified</span>' : `<button class="btn ghost small" data-verify="${h.user_id}" data-field="idVerified">Mark verified</button>`}
           ${needsPolice ? (h.police_verified ? '<span class="chip ok">Police checked</span>' : `<button class="btn ghost small" data-verify="${h.user_id}" data-field="policeVerified">Police check done</button>`) : ''}
           ${h.suspended_until ? `<button class="btn ghost small" data-unsuspend="${h.user_id}">Lift suspension</button>` : ''}
         </div></div>`;
@@ -852,7 +924,7 @@ async function afterSignIn(devName) {
 }
 
 // ---------- router ----------
-const VIEWS = { home: viewHome, post: viewPost, gig: viewGig, earn: viewEarn, me: viewMe, admin: viewAdmin };
+const VIEWS = { home: viewHome, post: viewPost, gig: viewGig, earn: viewEarn, verify: viewVerify, me: viewMe, admin: viewAdmin };
 // One screen draw at a time: a refresh asked for mid-draw runs once the current one finishes,
 // so a slow older draw can never paint over a newer one.
 let routing = 0, drawing = false, again = false;

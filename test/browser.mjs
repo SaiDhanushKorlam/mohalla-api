@@ -29,7 +29,7 @@ await new Promise(r => setTimeout(r, 1500));
 
 const BASE = 'http://127.0.0.1:4100/app/';
 const LEAFLET = `${API}/node_modules/leaflet/dist`;
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 let fails = 0, passes = 0;
 const check = (name, ok, extra = '') => { ok ? passes++ : fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '  ' + String(extra).slice(0, 2500)}`); };
 const pageErrors = [];
@@ -79,18 +79,24 @@ try {
   await helper.goto(BASE + '#earn');
   await helper.waitForSelector('#hf');
   check('map loads in the helper setup', await helper.$('#h-map .leaflet-container, #h-map.leaflet-container') !== null);
-  await (await helper.$('#h-id')).uploadFile(`${FIX}/id.png`);
   await helper.type('#h-upi', 'ramesh@okaxis');
   await clickText(helper, '#hf button', 'Start earning');
-  const okId = await waitText(helper, 'arcquests is checking your ID');
-  check('helper waits for ID check', okId, await helper.evaluate(() => 'ERR=' + (document.querySelector('#h-err')?.innerText) + ' | toast: ' + document.querySelector('#toast').innerText));
+  check('after setup, helper lands on the selfie check', await waitText(helper, "Verify it's you"));
+  check('no way to upload a photo from the gallery', await helper.evaluate(() => !document.querySelector('#app input[type=file]')));
+  await tap(helper, '#v-go');
+  check('consent needed before the camera opens', await waitText(helper, 'tick the box', 3000));
+  await tap(helper, '#v-agree');
+  await tap(helper, '#v-go');
+  // Chrome's fake camera shows a test pattern, not a face: the server must refuse it.
+  check('a picture with no face is refused', await waitText(helper, 'could not see your face', 30000),
+    await helper.evaluate(() => document.querySelector('#v-err')?.innerText));
+  check('each move is listed', (await helper.$$eval('#v-steps li', l => l.length)) === 4);
 
-  // ---------- admin verifies ----------
+  // ---------- admin can still step in if something looks wrong ----------
   const admin = await person('Boss');
   await admin.goto(BASE + '#admin');
-  check('admin sees helper to verify with ID photo', await waitText(admin, 'Helpers to verify (1)') && await admin.$('img[data-photo]') !== null);
-  await admin.waitForFunction(() => [...document.querySelectorAll('img[data-photo]')].some(i => i.src.startsWith('blob:')), { timeout: 8000 }).then(() => check('ID photo shows for admin', true), () => check('ID photo shows for admin', false));
-  await clickText(admin, 'button', 'ID checked');
+  check('admin sees the unverified helper', await waitText(admin, 'Helpers not verified yet (1)') && await waitText(admin, 'Has not done the selfie check yet'));
+  await clickText(admin, 'button', 'Mark verified');
   check('helper verified', await waitText(admin, 'Everyone is verified'));
 
   // helper goes online

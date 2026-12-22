@@ -9,6 +9,7 @@ import { notifyUsers } from './push.js';
 import { closeGig, logEvent, addStrike, suspendedUntil } from './settle.js';
 import * as storage from './storage.js';
 import * as payments from './payments.js';
+import * as liveness from './liveness.js';
 
 export const router = express.Router();
 
@@ -57,7 +58,7 @@ const minutesFrom = (d, m) => new Date(new Date(d).getTime() + m * 60000);
 
 const GIG_COLS = `g.*, ST_Y(g.location::geometry) AS lat, ST_X(g.location::geometry) AS lng,
   c.name_en AS category_name, c.start_mode, hu.name AS helper_name, hu.phone AS helper_phone, h.rating AS helper_rating,
-  h.jobs_done AS helper_jobs, cu.name AS customer_name, cu.phone AS customer_phone`;
+  h.jobs_done AS helper_jobs, h.selfie_upload_id AS helper_photo, cu.name AS customer_name, cu.phone AS customer_phone`;
 const GIG_FROM = `FROM gigs g JOIN categories c ON c.id = g.category JOIN users cu ON cu.id = g.customer_id
   LEFT JOIN helpers h ON h.user_id = g.helper_id LEFT JOIN users hu ON hu.id = g.helper_id`;
 const LIVE = ['matched', 'on_the_way', 'arrived', 'in_progress', 'awaiting_confirmation', 'disputed'];
@@ -84,6 +85,8 @@ function gigView(r, viewerId) {
     location: isCustomer || isHelper ? { lat: r.lat, lng: r.lng, landmark: r.landmark } : undefined,
     helper: r.helper_id ? {
       id: r.helper_id, name: r.helper_name, rating: Number(r.helper_rating), jobsDone: r.helper_jobs,
+      // The customer sees the helper's verified selfie, to know who to expect at the door.
+      photo: isCustomer && LIVE.includes(r.status) ? r.helper_photo ?? undefined : undefined,
       // Phone numbers are shared only between the two people on a live gig (until masked calling is connected).
       phone: isCustomer && LIVE.includes(r.status) ? r.helper_phone : undefined,
     } : null,
@@ -180,7 +183,7 @@ router.get('/me', requireUser, async (req, res) => {
   const user = await one(`SELECT id, name, phone, is_helper, pass_until, credit_paise, suspended_until,
       (SELECT count(*)::int FROM strikes s WHERE s.user_id = u.id AND s.at > now() - make_interval(days => $2)) AS strikes_recent
       FROM users u WHERE id = $1`, [req.userId, RULES.strikeWindowDays]);
-  const helper = await one(`SELECT categories, radius_m, available, id_verified, police_verified, rating, ratings_count, jobs_done,
+  const helper = await one(`SELECT categories, radius_m, available, id_verified, police_verified, verified_by, rating, ratings_count, jobs_done,
       ST_Y(home::geometry) AS lat, ST_X(home::geometry) AS lng FROM helpers WHERE user_id = $1`, [req.userId]);
   res.json({ ...user, helper, isAdmin: admins().includes(req.userId) });
 });
@@ -208,7 +211,43 @@ router.put('/helper', requireUser, async (req, res) => {
         radius_m = EXCLUDED.radius_m, upi_id = COALESCE(EXCLUDED.upi_id, helpers.upi_id)`,
       [req.userId, p.categories, round3(p.lng), round3(p.lat), p.radiusM, p.upiId ?? null]);
   });
-  res.json({ ok: true, note: 'You will get gig offers once your ID is verified.' });
+  res.json({ ok: true, note: 'Verify it is you with a live selfie to start getting offers.' });
+});
+
+// ---------- selfie verification (no person in the loop) ----------
+router.post('/helper/verify/start', requireUser, async (req, res) => {
+  const h = await one('SELECT id_verified FROM helpers WHERE user_id = $1', [req.userId]);
+  if (!h) fail(404, 'not_a_helper');
+  if (h.id_verified) return res.json({ verified: true });
+  const c = liveness.startChallenge(req.userId);
+  if (!c) fail(429, 'too_many_attempts', { message: 'Too many tries. Wait an hour and try again.' });
+  res.json(c);
+});
+
+const MAX_FRAME_BYTES = 600 * 1024;
+router.post('/helper/verify/finish', requireUser, async (req, res) => {
+  const p = parse(z.object({ challengeId: z.string().uuid(), frames: z.array(z.string().min(100)).min(1).max(6) }), req.body);
+  const c = liveness.takeChallenge(p.challengeId, req.userId);
+  if (!c) fail(400, 'challenge_expired', { message: 'That took too long. Start again.' });
+  const bufs = p.frames.map(f => Buffer.from(f.replace(/^data:image\/jpeg;base64,/, ''), 'base64'));
+  if (bufs.some(b => b.length > MAX_FRAME_BYTES || b[0] !== 0xff || b[1] !== 0xd8)) fail(400, 'bad_frame', { message: 'The camera picture could not be read. Try again.' });
+  const frames = [];
+  for (const b of bufs) frames.push(await liveness.analyzeFrame(b));
+  const sims = [1];
+  for (let i = 1; i < frames.length; i++) sims.push(await liveness.similarity(frames[0].embedding, frames[i].embedding));
+  const verdict = liveness.judge(c.steps, frames, sims);
+  if (!verdict.ok) return res.status(422).json({ error: verdict.code, details: { step: verdict.step, message: verdict.message } });
+  // One person, one helper account.
+  const others = (await q('SELECT user_id, face_embedding FROM helpers WHERE face_embedding IS NOT NULL AND user_id <> $1', [req.userId])).rows;
+  for (const o of others) {
+    if (await liveness.similarity(frames[0].embedding, o.face_embedding) >= liveness.LIVENESS.duplicate) {
+      return res.status(409).json({ error: 'face_already_registered', details: { message: 'This face is already verified on another arcquests account. Sign in to that account instead.' } });
+    }
+  }
+  const photo = await storage.saveServerFile(req.userId, 'avatar', 'image/jpeg', bufs[0]);
+  await q(`UPDATE helpers SET id_verified = true, verified_at = now(), verified_by = 'selfie', face_embedding = $2, selfie_upload_id = $3
+           WHERE user_id = $1`, [req.userId, frames[0].embedding, photo]);
+  res.json({ verified: true });
 });
 
 router.patch('/helper/availability', requireUser, requireActive, async (req, res) => {
@@ -585,8 +624,7 @@ router.post('/gigs/:id/disputes', requireUser, async (req, res) => {
 router.get('/admin/helpers', requireUser, requireAdmin, async (req, res) => {
   const pending = req.query.status !== 'all';
   const { rows } = await q(`SELECT h.user_id, u.name, u.phone, h.categories, h.id_verified, h.police_verified, h.jobs_done, h.rating,
-      (SELECT array_agg(id ORDER BY created_at DESC) FROM uploads x WHERE x.owner_id = h.user_id AND x.kind = 'id_proof') AS id_proofs,
-      u.suspended_until
+      h.verified_by, h.verified_at, h.selfie_upload_id, u.suspended_until
       FROM helpers h JOIN users u ON u.id = h.user_id
       WHERE NOT $1 OR NOT h.id_verified OR (NOT h.police_verified AND h.categories && ARRAY(SELECT id FROM categories WHERE needs_police_check))
       ORDER BY u.created_at LIMIT 200`, [pending]);
@@ -682,7 +720,10 @@ router.get('/uploads/:id/content', requireUser, async (req, res) => {
   let allowed = up && (up.owner_id === req.userId || admins().includes(req.userId));
   if (up && !allowed) {
     allowed = Boolean(await one(`SELECT 1 FROM gig_events e JOIN gigs g ON g.id = e.gig_id
-        WHERE e.upload_id = $1 AND $2 IN (g.customer_id, g.helper_id)`, [req.params.id, req.userId]));
+        WHERE e.upload_id = $1 AND $2 IN (g.customer_id, g.helper_id)`, [req.params.id, req.userId]))
+      // A customer can see the selfie of the helper on their gig.
+      || Boolean(await one(`SELECT 1 FROM gigs g JOIN helpers h ON h.user_id = g.helper_id
+        WHERE h.selfie_upload_id = $1 AND g.customer_id = $2`, [req.params.id, req.userId]));
   }
   if (!allowed) fail(404, 'upload_not_found');
   if (storage.DRIVER === 'b2') return res.json({ url: await storage.readUrl(req.params.id) });
