@@ -374,7 +374,7 @@ router.post('/gigs/:id/cancel', requireUser, async (req, res) => {
   const s = await closeGig(g.id, outcome, { decidedBy: 'rules', note: `Customer cancelled at stage ${g.status}` });
   if (g.helper_id) {
     const body = s.helperPayoutPaise ? `The customer cancelled. You get ${rupees(s.helperPayoutPaise)} for coming.` : 'The customer cancelled before you set off.';
-    await notifyUsers([g.helper_id], { title: 'Gig cancelled', body, data: { type: 'cancelled', gigId: g.id } });
+    await notifyUsers([g.helper_id], { title: 'Quest cancelled', body, data: { type: 'cancelled', gigId: g.id } });
   }
   await respondGig(res, g.id, req.userId);
 });
@@ -444,7 +444,7 @@ router.post('/offers/:gigId/accept', requireUser, requireActive, async (req, res
     await logEvent(c, g.id, req.userId, 'matched');
   });
   const { rows: losers } = await q(`SELECT helper_id FROM gig_offers WHERE gig_id = $1 AND status = 'lost'`, [g.id]);
-  await notifyUsers(losers.map(r => r.helper_id), { title: 'Gig taken', body: 'Another helper took that one. More will come.', data: { type: 'taken', gigId: g.id } });
+  await notifyUsers(losers.map(r => r.helper_id), { title: 'Quest taken', body: 'Another helper took that one. More will come.', data: { type: 'taken', gigId: g.id } });
   console.log(`[match] gig ${g.id} matched; tell customer ${g.customer_id}`);
   await respondGig(res, g.id, req.userId);
 });

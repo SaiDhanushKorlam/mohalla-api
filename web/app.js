@@ -83,8 +83,8 @@ const MSG = {
   account_suspended: d => `Your account is paused until ${dayTime(d.until)} after 3 strikes.`,
   offer_gone: d => d.message,
   cannot_cancel_now: d => d.message,
-  wrong_stage: () => 'This gig has moved on. Refreshing.',
-  already_rated: () => 'You already rated this gig.',
+  wrong_stage: () => 'This quest has moved on. Refreshing.',
+  already_rated: () => 'You already rated this quest.',
   photo_not_found: () => 'That photo did not upload. Try again.',
   payments_not_configured: () => 'Payments are not set up on the server yet.',
   admins_only: () => 'Only ArcQuests admins can see this.',
@@ -185,7 +185,7 @@ function mapPicker(el, start, onMove, { draggable = true } = {}) {
   if (draggable) { marker.on('dragend', () => move(marker.getLatLng())); map.on('click', e => move(e.latlng)); }
   return { set(p) { move({ lat: p.lat, lng: p.lng }); map.setView([p.lat, p.lng], 16); }, get: () => pos };
 }
-let lastFix = null; // most recent reading while travelling to a gig
+let lastFix = null; // most recent reading while travelling to a quest
 const fix = p => ({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, at: Date.now() });
 function readPosition(high) {
   return new Promise((ok, fail) => navigator.geolocation.getCurrentPosition(p => ok(fix(p)), fail,
@@ -241,7 +241,7 @@ async function timelineHtml(g) {
 
 function settlementText(s, role) {
   if (!s) return '';
-  if (role === 'helper') return s.helper_payout_paise ? `You were paid ${rs(s.helper_payout_paise)}.` : 'No payment for this gig.';
+  if (role === 'helper') return s.helper_payout_paise ? `You were paid ${rs(s.helper_payout_paise)}.` : 'No payment for this quest.';
   const parts = [];
   if (s.customer_refund_paise) parts.push(`${rs(s.customer_refund_paise)} refunded`);
   if (s.customer_credit_paise) parts.push(`${rs(s.customer_credit_paise)} credit added`);
@@ -266,7 +266,7 @@ async function pay(payment, gig) {
   await new Promise(done => {
     const rz = new window.Razorpay({
       key: payment.keyId, amount: payment.amountPaise, currency: 'INR', order_id: payment.orderId,
-      name: 'ArcQuests', description: (gig.description || 'Gig').slice(0, 60),
+      name: 'ArcQuests', description: (gig.description || 'Quest').slice(0, 60),
       prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#1c1c1a' },
       handler: async r => {
         try {
@@ -275,7 +275,7 @@ async function pay(payment, gig) {
         } catch (e) { toast(errText(e)); }
         done();
       },
-      modal: { ondismiss: () => { toast('Payment not finished. You can pay from the gig page.'); done(); } },
+      modal: { ondismiss: () => { toast('Payment not finished. You can pay from the quest page.'); done(); } },
     });
     rz.on('payment.failed', r => toast(r.error?.description || 'Payment failed.'));
     rz.open();
@@ -294,7 +294,7 @@ async function viewHome() {
   app.innerHTML = `<div class="page">
     <div class="pagehead"><h1>What do you need done?</h1><p class="sub">Say it in your own words. A verified helper takes it, and is paid only when it's done.</p></div>
     ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
-    ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next gig.</p>` : ''}
+    ${ME.credit_paise ? `<p class="safe">You have ${rs(ME.credit_paise)} credit. It is used on your next quest.</p>` : ''}
     <form class="compose" id="cf">
       <textarea id="c-what" maxlength="1000" rows="3" placeholder="e.g. Need two people to help serve food at our housewarming on Sunday"></textarea>
       <div class="between"><span class="note">You'll set the time, place and budget next.</span><button class="btn">Continue</button></div>
@@ -306,9 +306,9 @@ async function viewHome() {
         <span class="lbody"><span class="meta">About ${esc(x.price)}</span><span class="ltitle">${esc(x.title)}</span><span class="desc">${esc(x.detail)}</span></span>
         <span class="btn ghost small">Use this</span>
       </a>`).join('')}</div>
-    <div class="pagehead second"><h2>Your gigs</h2><p class="sub">${live.length ? `${live.length} running` : 'Nothing running'}</p></div>
-    <div class="list">${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing yet. Describe what you need above to post your first gig.</p>'}</div>
-    ${past.length ? `<details><summary>Past gigs (${past.length})</summary><div class="list">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
+    <div class="pagehead second"><h2>Your quests</h2><p class="sub">${live.length ? `${live.length} running` : 'Nothing running'}</p></div>
+    <div class="list">${live.length ? live.map(g => gigRow(g)).join('') : '<p class="empty">Nothing yet. Describe what you need above to post your first quest.</p>'}</div>
+    ${past.length ? `<details><summary>Past quests (${past.length})</summary><div class="list">${past.map(g => gigRow(g)).join('')}</div></details>` : ''}
   </div>`;
   $('#cf').onsubmit = e => {
     e.preventDefault();
@@ -331,7 +331,7 @@ async function viewPost() {
   app.innerHTML = `<form id="pf" class="grid2" novalidate>
     <section class="stack">
       <a href="#home" class="muted">← Back</a>
-      <h1>Post a gig</h1>
+      <h1>Post a quest</h1>
       <label class="f">What do you need done?<textarea id="p-what" required minlength="5" maxlength="1000" placeholder="e.g. Stand in the passport office queue and call me when I'm 5th">${esc(draft.text || '')}</textarea></label>
       <label class="f">When?<select id="p-when"><option>Right now</option><option>Later today</option><option value="pick">Pick a date and time</option></select></label>
       <label class="f" id="p-at-wrap" hidden>Date and time<input type="datetime-local" id="p-at"></label>
@@ -344,7 +344,7 @@ async function viewPost() {
         <input type="range" id="p-budget" min="${floor}" max="500000" step="1000" value="${start}"></label>
       <p class="note" id="p-keep"></p>
       <div class="pol"><b>If plans change</b><div id="p-pol"></div><p class="note" id="p-polnote"></p></div>
-      ${ME.credit_paise ? `<p class="safe">Your ${rs(ME.credit_paise)} credit is used on this gig.</p>` : ''}
+      ${ME.credit_paise ? `<p class="safe">Your ${rs(ME.credit_paise)} credit is used on this quest.</p>` : ''}
       <label class="check"><input type="checkbox" id="p-agree"> I have read the refund policy</label>
       <p class="safe">You pay now. ArcQuests holds the money, and the helper is paid only when the job is done. Helpers see the job, not your number, until one accepts.</p>
       <p class="err" id="p-err"></p>
@@ -450,7 +450,7 @@ async function customerGig(g) {
   if (g.status === 'done' && g.helper) btns.push(`<span class="stars" role="group" aria-label="Rate ${esc(first)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rate="${n}" aria-label="${n} stars">★</button>`).join('')}</span>`);
 
   app.innerHTML = `<div class="grid2"><section class="panel shadow">
-      <a href="#home" class="muted">← Your gigs</a>
+      <a href="#home" class="muted">← Your quests</a>
       ${head(g.category, g.description, `${g.when}${g.location?.landmark ? ' · ' + g.location.landmark : ''}`, g.price.budgetPaise)}
       <div class="between"><h2>${esc(STATUS_TEXT.customer[g.status])}</h2></div>
       ${steps(g.status, g.paid)}
@@ -479,7 +479,7 @@ async function customerGig(g) {
       async () => { await api('POST', `/gigs/${g.id}/done`); toast(`${first} has been paid.`); route(); });
     if (a === 'cancel') {
       const r = policy.rows[refundRow];
-      modal(`<h2>Cancel this gig?</h2><p>You get ${rs(r.youGetBackPaise)} back.${r.helperGetsPaise ? ` ${esc(first)} gets ${rs(r.helperGetsPaise)} for coming.` : ''}</p><p class="err"></p><div class="row"><button class="btn danger">Cancel gig</button><button type="button" class="btn ghost" data-close>Keep it</button></div>`,
+      modal(`<h2>Cancel this quest?</h2><p>You get ${rs(r.youGetBackPaise)} back.${r.helperGetsPaise ? ` ${esc(first)} gets ${rs(r.helperGetsPaise)} for coming.` : ''}</p><p class="err"></p><div class="row"><button class="btn danger">Cancel quest</button><button type="button" class="btn ghost" data-close>Keep it</button></div>`,
         async () => { await api('POST', `/gigs/${g.id}/cancel`); toast('Cancelled.'); route(); });
     }
     if (a === 'report') reportProblem(g);
@@ -586,7 +586,7 @@ async function helperGig(g) {
     if (a !== 'call') e.preventDefault();
     try {
       if (a === 'go') { await act(() => api('POST', `/gigs/${g.id}/on-the-way`), 'Safe travels. The customer can see you are coming.'); route(); }
-      if (a === 'withdraw') modal(`<h2>Can't make it?</h2><p>${g.status === 'on_the_way' ? 'You have already set off, so this counts as a strike. Three strikes in 30 days pauses your account.' : 'No strike, since you have not set off yet. The gig goes to someone else.'}</p><p class="err"></p><div class="row"><button class="btn danger">Give it back</button><button type="button" class="btn ghost" data-close>I'll go</button></div>`,
+      if (a === 'withdraw') modal(`<h2>Can't make it?</h2><p>${g.status === 'on_the_way' ? 'You have already set off, so this counts as a strike. Three strikes in 30 days pauses your account.' : 'No strike, since you have not set off yet. The quest goes to someone else.'}</p><p class="err"></p><div class="row"><button class="btn danger">Give it back</button><button type="button" class="btn ghost" data-close>I'll go</button></div>`,
         async () => { await api('POST', `/gigs/${g.id}/withdraw`); ME = await api('GET', '/me'); location.hash = '#earn'; });
       if (a === 'arrive') {
         b.disabled = true; b.textContent = 'Checking your location…';
@@ -628,14 +628,14 @@ async function viewEarn() {
   const policeCats = CATS.filter(c => c.needs_police_check && h.categories.includes(c.id)).map(c => c.name_en);
   app.innerHTML = `<div class="grid2">
     <section class="stack">
-      <h1>Gigs near you</h1>
+      <h1>Quests near you</h1>
       ${ME.suspended_until ? `<p class="err">${esc(MSG.account_suspended({ until: ME.suspended_until }))}</p>` : ''}
       ${!h.id_verified ? `<div class="panel"><b>Verify it's you to start getting offers</b><p class="note">A 20-second check with your front camera. No ID card or paperwork.</p><a class="btn" href="#verify">Verify with a selfie</a></div>` : ''}
       ${h.id_verified && policeCats.length && !h.police_verified ? `<p class="note">${esc(policeCats.join(', '))} need a police check too. Until then you only get your other job types.</p>` : ''}
       <div class="panel">
         <div class="between"><b>${h.available ? 'You are online' : 'You are offline'}</b>
           <button class="btn ${h.available ? 'ghost' : ''}" data-act="toggle">${h.available ? 'Go offline' : 'Go online'}</button></div>
-        <p class="note">${h.available ? 'Offers appear below, closest first, with how far away each one is. Each lasts a minute; the first to accept gets it.' : 'Go online to get gig offers.'}</p>
+        <p class="note">${h.available ? 'Offers appear below, closest first, with how far away each one is. Each lasts a minute; the first to accept gets it.' : 'Go online to get quest offers.'}</p>
       </div>
       <div id="offers" class="stack"></div>
     </section>
@@ -657,7 +657,7 @@ async function viewEarn() {
     el.innerHTML = offers.length ? offers.map(o => `<div class="gig">${head('open', o.description, `${o.when} · ${(o.distanceM / 1000).toFixed(1)} km away`, o.youGetPaise)}
         <div class="row"><button class="btn" data-accept="${o.gigId}">Take it, earn ${rs(o.youGetPaise)}</button><button class="btn ghost" data-decline="${o.gigId}">No thanks</button>
         <span class="note">Offer ends in <span data-until="${o.expiresAt}">${left(new Date(o.expiresAt) - Date.now())}</span></span></div></div>`).join('')
-      : '<p class="empty">No offers right now. They pop up here when someone posts a gig near you.</p>';
+      : '<p class="empty">No offers right now. They pop up here when someone posts a quest near you.</p>';
   };
   drawOffers(); every(drawOffers, 4000);
 
@@ -752,7 +752,7 @@ function helperSetup(editing = false) {
   app.innerHTML = `<form id="hf" class="grid2" novalidate>
     <section class="stack">
       <h1>${editing ? 'Your helper profile' : 'Earn by helping people'}</h1>
-      <p>You keep 98.3% of every gig. Tell us roughly where you live. Requests come to the closest helpers first, and you choose which to take.</p>
+      <p>You keep 98.3% of every quest. Tell us roughly where you live. Requests come to the closest helpers first, and you choose which to take.</p>
       <div class="f"><b>Roughly where you live</b><div id="h-map" class="map"></div>
         <div class="row"><button type="button" class="btn ghost small" id="h-loc">Use my location</button><span class="note">Stored rounded to about 100 m. Customers never see it.</span></div></div>
     </section>
@@ -789,7 +789,7 @@ async function viewMe() {
   const first = !ME.name || !ME.phone;
   app.innerHTML = `<form id="mf" class="panel shadow" style="max-width:560px;margin:0 auto" novalidate>
     <h1>${first ? 'Welcome to ArcQuests' : 'You'}</h1>
-    ${first ? '<p>Tell us your name and phone number. Your phone is only shared with the person on a gig with you, while it is running.</p>' : ''}
+    ${first ? '<p>Tell us your name and phone number. Your phone is only shared with the person on a quest with you, while it is running.</p>' : ''}
     <label class="f">Your name<input id="m-name" value="${esc(ME.name || '')}" required maxlength="80" autocomplete="name"></label>
     <label class="f">Phone number<input id="m-phone" type="tel" inputmode="tel" value="${esc(ME.phone || '')}" placeholder="98xxxxxxxx" autocomplete="tel"></label>
     <p class="err" id="m-err"></p>

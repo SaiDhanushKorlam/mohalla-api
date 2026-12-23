@@ -99,7 +99,7 @@ export async function closeGig(gigId, outcome, opts = {}) {
   const g = result.gig;
   const rs = n => '₹' + (n / 100).toLocaleString('en-IN');
   if (g.helper_id && result.s.helperPayoutPaise > 0) {
-    await notifyUsers([g.helper_id], { title: 'Payment on its way', body: `${rs(result.s.helperPayoutPaise)} for your gig.`, data: { type: 'settled', gigId } });
+    await notifyUsers([g.helper_id], { title: 'Payment on its way', body: `${rs(result.s.helperPayoutPaise)} for your quest.`, data: { type: 'settled', gigId } });
   }
   if (result.s.customerRefundPaise > 0) console.log(`[settle] tell customer ${g.customer_id}: ${rs(result.s.customerRefundPaise)} back for gig ${gigId}`);
   return { ...result.s, cashRefundPaise: result.cashRefund, strike: result.strike };

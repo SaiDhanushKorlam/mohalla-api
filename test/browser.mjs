@@ -239,13 +239,13 @@ try {
   await cust.waitForSelector('#mform'); await sleep(150);
   const cancelMsg = await cust.$eval('#mform', f => f.innerText);
   check('cancel explains the show-up payment', cancelMsg.includes('for coming'), cancelMsg);
-  await clickText(cust, '#mform button', 'Cancel gig');
+  await clickText(cust, '#mform button', 'Cancel quest');
   check('cancelled with refund', await waitText(cust, 'refunded'));
   check('helper paid for coming', await waitText(helper, 'You were paid', 12000));
 
   // ---------- home lists ----------
   await cust.goto(BASE + '#home');
-  check('home lists past gigs', await waitText(cust, 'Past gigs (3)'));
+  check('home lists past quests', await waitText(cust, 'Past quests (3)'));
 } catch (e) {
   check('test ran to the end', false, e.stack);
 } finally {
