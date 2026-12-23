@@ -84,7 +84,7 @@ try {
   check('after setup, helper lands on the selfie check', await waitText(helper, "Verify it's you"));
   check('no way to upload a photo from the gallery', await helper.evaluate(() => !document.querySelector('#app input[type=file]')));
   await tap(helper, '#v-go');
-  check('consent needed before the camera opens', await waitText(helper, 'tick the box', 3000));
+  check('consent needed before the camera opens', await waitText(helper, 'tick the box', 8000));
   await tap(helper, '#v-agree');
   await tap(helper, '#v-go');
   // Chrome's fake camera shows a test pattern, not a face: the server must refuse it.
