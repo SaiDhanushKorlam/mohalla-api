@@ -143,7 +143,7 @@ router.get('/categories', async (_req, res) => {
 router.get('/zones/check', async (req, res) => {
   const p = parse(z.object({ lat: z.coerce.number().pipe(lat), lng: z.coerce.number().pipe(lng) }), req.query);
   const zone = await one('SELECT id, name FROM zones WHERE active AND ST_Covers(area, ST_MakePoint($1, $2)::geography)', [p.lng, p.lat]);
-  res.json(zone ? { served: true, zone } : { served: false, message: 'arcquests is coming to your area soon.' });
+  res.json(zone ? { served: true, zone } : { served: false, message: 'ArcQuests is coming to your area soon.' });
 });
 
 router.get('/quote', (req, res) => {
@@ -241,7 +241,7 @@ router.post('/helper/verify/finish', requireUser, async (req, res) => {
   const others = (await q('SELECT user_id, face_embedding FROM helpers WHERE face_embedding IS NOT NULL AND user_id <> $1', [req.userId])).rows;
   for (const o of others) {
     if (await liveness.similarity(frames[0].embedding, o.face_embedding) >= liveness.LIVENESS.duplicate) {
-      return res.status(409).json({ error: 'face_already_registered', details: { message: 'This face is already verified on another arcquests account. Sign in to that account instead.' } });
+      return res.status(409).json({ error: 'face_already_registered', details: { message: 'This face is already verified on another ArcQuests account. Sign in to that account instead.' } });
     }
   }
   const photo = await storage.saveServerFile(req.userId, 'avatar', 'image/jpeg', bufs[0]);
@@ -296,7 +296,7 @@ router.post('/gigs', requireUser, requireActive, async (req, res) => {
   if (p.budgetPaise < cat.floor_paise) fail(400, 'budget_below_floor', { floorPaise: cat.floor_paise });
 
   const zone = await one('SELECT id FROM zones WHERE active AND ST_Covers(area, ST_MakePoint($1, $2)::geography)', [p.lng, p.lat]);
-  if (!zone) fail(422, 'outside_service_area', { message: 'arcquests is coming to your area soon.' });
+  if (!zone) fail(422, 'outside_service_area', { message: 'ArcQuests is coming to your area soon.' });
 
   const price = quote(p.budgetPaise);
   const gigId = await tx(async c => {
@@ -617,7 +617,7 @@ router.post('/gigs/:id/disputes', requireUser, async (req, res) => {
     return row;
   });
   console.log(`[dispute] ${d.id} opened on gig ${g.id}; payment frozen until reviewed`);
-  res.status(201).json({ disputeId: d.id, message: 'Payment is on hold. A person from arcquests will look at the timeline and photos.' });
+  res.status(201).json({ disputeId: d.id, message: 'Payment is on hold. A person from ArcQuests will look at the timeline and photos.' });
 });
 
 // ---------- admin ----------

@@ -1,6 +1,6 @@
-# arcquests
+# ArcQuests
 
-arcquests is a gig marketplace for in-person help: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
+ArcQuests is a gig marketplace for in-person help: customers post one-off jobs and pay up front, verified helpers nearby get offered them in waves, and every step of the job leaves proof so that disputes are settled by evidence.
 
 This repo is the whole application: the back end (`src/`) and the web app people use (`web/`), served together by one server. Open `/` and you land in the app at `/app/`.
 
@@ -42,11 +42,11 @@ Notifications are by polling for now: the open screen refreshes every few second
 
 ## Who gets what
 
-The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up to exactly what the customer paid. arcquests takes 3.4%: a 1.7% service fee added for the customer and 1.7% from the helper's share. Razorpay keeps its fee (2% + GST = 2.36%) even on refunds, so **every refund is net of that fee**. For a ₹500 gig (customer pays ₹508.50; Razorpay's fee is ₹12):
+The rules live in `src/pricing.js` (`settlement()`), and every outcome adds up to exactly what the customer paid. ArcQuests takes 3.4%: a 1.7% service fee added for the customer and 1.7% from the helper's share. Razorpay keeps its fee (2% + GST = 2.36%) even on refunds, so **every refund is net of that fee**. For a ₹500 gig (customer pays ₹508.50; Razorpay's fee is ₹12):
 
 | Outcome | Customer gets back | Helper gets | Notes |
 | --- | --- | --- | --- |
-| Job done | ₹0 | ₹491.50 | ₹17 to arcquests, ₹12 of it to Razorpay |
+| Job done | ₹0 | ₹491.50 | ₹17 to ArcQuests, ₹12 of it to Razorpay |
 | Cancelled before a helper accepts | ₹496.50 | ₹0 | Everything minus the gateway fee |
 | Cancelled after accept, before the helper sets off | ₹488 | ₹0 | Service fee and gateway fee kept |
 | Cancelled once the helper is on the way or has arrived | ₹288 | ₹200 | Show-up payment |
@@ -73,7 +73,7 @@ The show-up payment is 40% of the gig, at least ₹50 and at most ₹300, never 
 
 ## Money flow
 
-All amounts are in paise. Payments go through Razorpay, never arcquests' own account. Payment status moves `created` → `held` (paid at posting) → `released`, `refunded` or `partially_refunded` when the gig closes. Refunds are sent through the Razorpay API automatically. Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard using the `settlements` table.
+All amounts are in paise. Payments go through Razorpay, never ArcQuests' own account. Payment status moves `created` → `held` (paid at posting) → `released`, `refunded` or `partially_refunded` when the gig closes. Refunds are sent through the Razorpay API automatically. Paying the helper's share out automatically needs Razorpay Route enabled on your account; until then, release payouts from the Razorpay dashboard using the `settlements` table.
 
 ## Matching
 

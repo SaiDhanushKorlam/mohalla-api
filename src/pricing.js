@@ -1,6 +1,6 @@
 // All money is in paise (₹1 = 100 paise) so nothing is ever rounded twice.
 
-// arcquests takes 3.4% in all, split evenly: 1.7% is added to what the customer pays (the service fee)
+// ArcQuests takes 3.4% in all, split evenly: 1.7% is added to what the customer pays (the service fee)
 // and 1.7% comes out of the helper's share. There is no flat booking fee.
 export const COMMISSION_RATE = 0.017;   // from the helper
 export const SERVICE_FEE_RATE = 0.017;  // added for the customer
@@ -55,7 +55,7 @@ export const RULES = {
 /**
  * Who gets what when a gig closes. Amounts always add up to what the customer paid
  * (refund + helper + platform = budget + service fee). Every refund is net of Razorpay's fee,
- * which arcquests has already paid. Credits are extra, paid by arcquests.
+ * which ArcQuests has already paid. Credits are extra, paid by ArcQuests.
  * outcome: completed | cancelled_before_match | cancelled_before_trip | cancelled_after_trip |
  *          customer_no_show | helper_no_show | expired | dispute_resolved (needs refundPercent 0, 50 or 100)
  */

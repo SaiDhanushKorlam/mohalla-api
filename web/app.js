@@ -1,4 +1,4 @@
-// arcquests web app. Plain JavaScript, no build step: served by the same server as the back end.
+// ArcQuests web app. Plain JavaScript, no build step: served by the same server as the back end.
 'use strict';
 (() => {
 const $ = (s, r = document) => r.querySelector(s);
@@ -87,7 +87,7 @@ const MSG = {
   already_rated: () => 'You already rated this gig.',
   photo_not_found: () => 'That photo did not upload. Try again.',
   payments_not_configured: () => 'Payments are not set up on the server yet.',
-  admins_only: () => 'Only arcquests admins can see this.',
+  admins_only: () => 'Only ArcQuests admins can see this.',
   invalid_input: d => (d || []).map(i => i.message).join('. '),
 };
 const errText = e => (MSG[e.code] && MSG[e.code](e.details || {})) || e.details?.message || e.message || 'Something went wrong.';
@@ -195,7 +195,7 @@ function readPosition(high) {
 async function myPosition() {
   if (!navigator.geolocation) throw new Error('This phone or browser cannot share its location.');
   try { return await readPosition(true); } catch (e) {
-    if (e.code === 1) throw new Error('Allow location access for arcquests to check in.');
+    if (e.code === 1) throw new Error('Allow location access for ArcQuests to check in.');
     try { return await readPosition(false); } catch {
       if (lastFix && Date.now() - lastFix.at < 60000) return lastFix;
       throw new Error('Could not get your location. Try again outside or near a window.');
@@ -222,7 +222,7 @@ const EVENT_TEXT = {
   call_attempt: 'Call to the customer (logged by the helper\'s app)', helper_done: 'Finished, proof photo uploaded', end_code_ok: 'Finished with the end code',
   customer_confirmed: 'Customer confirmed', auto_released: 'Paid automatically after 24 hours', customer_cancelled: 'Customer cancelled',
   helper_withdrew: 'Helper backed out', customer_no_show_claim: 'Helper reported the customer was not there', helper_no_show_claim: 'Customer reported the helper did not come',
-  dispute_opened: 'Problem reported, payment on hold', dispute_resolved: 'arcquests decided the dispute', settled: 'Money settled',
+  dispute_opened: 'Problem reported, payment on hold', dispute_resolved: 'ArcQuests decided the dispute', settled: 'Money settled',
 };
 const REASON = { incomplete: 'Job not finished', bad_work: 'Job done badly', no_show: 'No-show', overcharge: 'Asked for extra money', safety: 'Safety concern', other: 'Something else' };
 const head = (cat, title, sub, amt) =>
@@ -246,7 +246,7 @@ function settlementText(s, role) {
   if (s.customer_refund_paise) parts.push(`${rs(s.customer_refund_paise)} refunded`);
   if (s.customer_credit_paise) parts.push(`${rs(s.customer_credit_paise)} credit added`);
   if (s.helper_payout_paise) parts.push(`helper paid ${rs(s.helper_payout_paise)}`);
-  const refund = s.refund_status === 'pending' ? ' The refund is on its way.' : s.refund_status === 'failed' ? ' The refund failed; arcquests will retry.' : '';
+  const refund = s.refund_status === 'pending' ? ' The refund is on its way.' : s.refund_status === 'failed' ? ' The refund failed; ArcQuests will retry.' : '';
   return (parts.join(', ') || 'Settled') + '.' + refund;
 }
 
@@ -266,7 +266,7 @@ async function pay(payment, gig) {
   await new Promise(done => {
     const rz = new window.Razorpay({
       key: payment.keyId, amount: payment.amountPaise, currency: 'INR', order_id: payment.orderId,
-      name: 'arcquests', description: (gig.description || 'Gig').slice(0, 60),
+      name: 'ArcQuests', description: (gig.description || 'Gig').slice(0, 60),
       prefill: { name: ME.name || '', contact: ME.phone || '' }, theme: { color: '#1c1c1a' },
       handler: async r => {
         try {
@@ -346,7 +346,7 @@ async function viewPost() {
       <div class="pol"><b>If plans change</b><div id="p-pol"></div><p class="note" id="p-polnote"></p></div>
       ${ME.credit_paise ? `<p class="safe">Your ${rs(ME.credit_paise)} credit is used on this gig.</p>` : ''}
       <label class="check"><input type="checkbox" id="p-agree"> I have read the refund policy</label>
-      <p class="safe">You pay now. arcquests holds the money, and the helper is paid only when the job is done. Helpers see the job, not your number, until one accepts.</p>
+      <p class="safe">You pay now. ArcQuests holds the money, and the helper is paid only when the job is done. Helpers see the job, not your number, until one accepts.</p>
       <p class="err" id="p-err"></p>
       <button class="btn" id="p-pay">Pay and post</button>
     </aside></form>`;
@@ -381,7 +381,7 @@ async function viewPost() {
     const err = $('#p-err'); err.textContent = '';
     const what = $('#p-what').value.trim();
     if (what.length < 5) { err.textContent = 'Say what you need in a few words.'; $('#p-what').focus(); return; }
-    if (served === false) { err.textContent = 'arcquests does not serve that spot yet. Move the pin inside the area.'; return; }
+    if (served === false) { err.textContent = 'ArcQuests does not serve that spot yet. Move the pin inside the area.'; return; }
     if (!$('#p-agree').checked) { err.textContent = 'Please read and tick the refund policy.'; return; }
     let when = $('#p-when').value, scheduledAt;
     if (when === 'pick') {
@@ -435,7 +435,7 @@ async function customerGig(g) {
   if (g.status === 'on_the_way') lines.push(`<p class="note" id="c-dist">Finding where they are…</p>`);
   if (g.status === 'arrived') lines.push(`<p class="safe">${esc(first)} checked in ${g.proof.arrivalDistanceM} m from your pin at ${time(g.proof.arrivedAt)}.</p>`);
   if (g.status === 'awaiting_confirmation') lines.push(`<p class="safe">${esc(first)} says it is done. Check the work. If you do nothing, they are paid in <span data-until="${g.confirmBy}" data-refresh="1">${left(new Date(g.confirmBy) - Date.now())}</span>.</p>${proofPhotos.length ? `<div class="thumbs">${proofPhotos.map(p => `<img data-photo="${p}" alt="Proof photo">`).join('')}</div>` : ''}`);
-  if (g.status === 'disputed') lines.push(`<p class="done">You or the helper reported a problem. Payment is on hold while arcquests checks the record. You'll see the decision here.</p>`);
+  if (g.status === 'disputed') lines.push(`<p class="done">You or the helper reported a problem. Payment is on hold while ArcQuests checks the record. You'll see the decision here.</p>`);
   if (g.settlement) lines.push(`<p class="done">${esc(settlementText(g.settlement, 'customer'))}</p>`);
 
   const btns = [];
@@ -495,7 +495,7 @@ async function customerGig(g) {
 
 function reportProblem(g) {
   modal(`<h2>Report a problem</h2>
-    <p>Payment stays on hold while a person from arcquests checks the timeline, check-in and photos.</p>
+    <p>Payment stays on hold while a person from ArcQuests checks the timeline, check-in and photos.</p>
     <label class="f">What went wrong?<select name="reason">
       <option value="incomplete">Job not finished</option><option value="bad_work">Job done badly</option>
       <option value="no_show">${g.role === 'helper' ? 'Customer was not there' : 'They did not really come'}</option>
@@ -503,14 +503,14 @@ function reportProblem(g) {
     <label class="f">What happened?<textarea name="details" required minlength="10" placeholder="A few lines in your own words"></textarea></label>
     <label class="f">Photo (optional)<input type="file" name="photo" accept="image/*"></label>
     <p class="err"></p>
-    <div class="row"><button class="btn">Send to arcquests</button><button type="button" class="btn ghost" data-close>Close</button></div>`,
+    <div class="row"><button class="btn">Send to ArcQuests</button><button type="button" class="btn ghost" data-close>Close</button></div>`,
   async fd => {
     const details = String(fd.get('details') || '').trim();
     if (details.length < 10) throw Object.assign(new Error('Please write at least a sentence.'), {});
     const f = fd.get('photo');
     const ids = f && f.size ? [await upload('job_photo', f)] : [];
     await api('POST', `/gigs/${g.id}/disputes`, { reason: fd.get('reason'), details, photoUploadIds: ids });
-    toast('Sent. Payment is on hold until arcquests decides.');
+    toast('Sent. Payment is on hold until ArcQuests decides.');
     route();
   });
 }
@@ -549,7 +549,7 @@ async function helperGig(g) {
       <p class="note">The end code finishes it straight away. With a photo, the customer has ${CFG.rules.confirmHours} hours to confirm, then you are paid automatically.</p></div>`);
   }
   if (g.status === 'awaiting_confirmation') lines.push(`<p class="safe">Proof sent. You are paid when ${esc(cust)} confirms, or automatically in <span data-until="${g.confirmBy}" data-refresh="1">${left(new Date(g.confirmBy) - Date.now())}</span>.</p>`);
-  if (g.status === 'disputed') lines.push(`<p class="done">A problem was reported. Payment is on hold while arcquests checks the record.</p>`);
+  if (g.status === 'disputed') lines.push(`<p class="done">A problem was reported. Payment is on hold while ArcQuests checks the record.</p>`);
   if (['arrived', 'in_progress', 'awaiting_confirmation'].includes(g.status)) btns.push(`<button class="btn ghost" data-act="report">Report a problem</button>`);
   if (g.settlement) lines.push(`<p class="done">${esc(settlementText(g.settlement, 'helper'))}</p>`);
   if (g.status === 'done') btns.push(`<span class="stars" role="group" aria-label="Rate ${esc(cust)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rate="${n}" aria-label="${n} stars">★</button>`).join('')}</span>`);
@@ -692,7 +692,7 @@ async function viewVerify() {
       <div class="cam-count" id="v-count" aria-live="assertive"></div>
     </div>
     <ol class="cam-steps" id="v-steps"></ol>
-    <label class="check"><input type="checkbox" id="v-agree"> I agree to arcquests using my face to verify me, and showing my photo to customers I work for.</label>
+    <label class="check"><input type="checkbox" id="v-agree"> I agree to ArcQuests using my face to verify me, and showing my photo to customers I work for.</label>
     <p class="err" id="v-err"></p>
     <div class="row"><button class="btn" id="v-go">Start</button><a class="btn ghost" href="#earn">Not now</a></div>
     <p class="note">Hold the phone at eye level, in good light, with only you in the picture. We keep one photo of your face for your customers and a face signature so no one can make two helper accounts. You can ask us to delete them.</p>
@@ -738,7 +738,7 @@ async function viewVerify() {
       }
     } catch (e) {
       say.textContent = 'Try again';
-      if (e?.name === 'NotAllowedError') err.textContent = 'Allow camera access for arcquests in your browser settings, then try again.';
+      if (e?.name === 'NotAllowedError') err.textContent = 'Allow camera access for ArcQuests in your browser settings, then try again.';
       else if (e?.name === 'NotFoundError') err.textContent = 'No front camera found on this device.';
       else err.textContent = e?.details?.message || errText(e);
       go.disabled = false; go.textContent = 'Try again';
@@ -788,7 +788,7 @@ async function viewMe() {
   ME = await api('GET', '/me');
   const first = !ME.name || !ME.phone;
   app.innerHTML = `<form id="mf" class="panel shadow" style="max-width:560px;margin:0 auto" novalidate>
-    <h1>${first ? 'Welcome to arcquests' : 'You'}</h1>
+    <h1>${first ? 'Welcome to ArcQuests' : 'You'}</h1>
     ${first ? '<p>Tell us your name and phone number. Your phone is only shared with the person on a gig with you, while it is running.</p>' : ''}
     <label class="f">Your name<input id="m-name" value="${esc(ME.name || '')}" required maxlength="80" autocomplete="name"></label>
     <label class="f">Phone number<input id="m-phone" type="tel" inputmode="tel" value="${esc(ME.phone || '')}" placeholder="98xxxxxxxx" autocomplete="tel"></label>
@@ -897,7 +897,7 @@ function devSignIn() {
 }
 
 async function clerkSignIn() {
-  app.innerHTML = `<div class="signin"><h1>Sign in to arcquests</h1><p>Continue with Google, or use your email and we'll send you a code. You'll add your phone number after signing in.</p><div id="clerk-in"></div></div>`;
+  app.innerHTML = `<div class="signin"><h1>Sign in to ArcQuests</h1><p>Continue with Google, or use your email and we'll send you a code. You'll add your phone number after signing in.</p><div id="clerk-in"></div></div>`;
   window.Clerk.mountSignIn($('#clerk-in'), { appearance: { variables: { colorPrimary: '#1c1c1a', borderRadius: '6px', fontFamily: 'Inter, system-ui, sans-serif' } } });
 }
 

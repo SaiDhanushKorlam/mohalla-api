@@ -1,6 +1,6 @@
 {
-  "name": "arcquests",
-  "short_name": "arcquests",
+  "name": "ArcQuests",
+  "short_name": "ArcQuests",
   "start_url": "/app/",
   "scope": "/app/",
   "display": "standalone",

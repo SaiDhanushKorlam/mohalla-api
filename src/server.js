@@ -77,6 +77,6 @@ app.use(router);
 const port = Number(process.env.PORT || 3000);
 await migrate().catch(e => console.error('Startup migration failed:', e.message));
 app.listen(port, () => {
-  console.log(`arcquests API listening on ${port}${DEV_AUTH ? ' (DEV_AUTH: sign in by name, local only)' : ''}`);
+  console.log(`ArcQuests API listening on ${port}${DEV_AUTH ? ' (DEV_AUTH: sign in by name, local only)' : ''}`);
   if (process.env.MATCHER !== 'off') startMatcher();
 });

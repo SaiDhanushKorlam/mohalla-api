@@ -1,4 +1,4 @@
--- arcquests database: everything in one file (schema.sql + migrations/002 combined).
+-- ArcQuests database: everything in one file (schema.sql + migrations/002 combined).
 -- For a fresh Neon project: paste this into the SQL Editor and click Run.
 
 CREATE EXTENSION IF NOT EXISTS postgis;

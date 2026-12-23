@@ -1,4 +1,4 @@
-// Razorpay in test mode. Money is collected by Razorpay, never into arcquests' own bank account.
+// Razorpay in test mode. Money is collected by Razorpay, never into ArcQuests' own bank account.
 // Holding and releasing the helper's share uses Razorpay Route (transfers with on_hold), which
 // needs Route enabled on the account; until then payouts are released manually from the dashboard.
 import crypto from 'node:crypto';

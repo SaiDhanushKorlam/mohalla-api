@@ -1,4 +1,4 @@
-// End-to-end check of the arcquests API against a local Postgres + PostGIS (PGlite).
+// End-to-end check of the ArcQuests API against a local Postgres + PostGIS (PGlite).
 // Clerk is replaced by a header so we can act as different users; time is moved forward by editing timestamps.
 // Run: npm run test:e2e
 import { mock } from 'node:test';
